@@ -93,3 +93,73 @@ class PromptDataset:
         #
         # ----------------------------------------------------------------------------------- #
         raise NotImplementedError("Implement PromptDataset.generate_prompts() -- see the example in comments.")
+
+    @classmethod
+    def generate_pairs(cls, num_pairs: int) -> list[dict]:
+        """Build the prompt pairs used by src/patch.py for a paired activation-patching experiment.
+
+        Args:
+            num_pairs: Number of donor/recipient pairs to construct (`--num-pairs`). Each pair
+                produces two ordinary predictions and one prediction on the patched recipient.
+
+        Returns:
+            A list of `num_pairs` dicts, in the order they should appear in the results.
+            Each dict has a `"donor"` and a `"recipient"`. Each side has a `"prompt"` string
+            and may have its own `"metadata"` dict, just like an entry from generate_prompts.
+            The optional top-level `"expected_answer"` is the predicted answer after patching.
+        """
+        # TODO (paired patching only): choose two prompts and predict what transferring an
+        # activation between them should do. Return the list of pairs directly.
+        #
+        # The DONOR supplies the activation. The RECIPIENT is the prompt the model answers
+        # with that activation inserted. Write both prompts in the format your model saw in
+        # training, ending where generation should begin. For a controlled contrast, reuse
+        # the same few-shot examples in the same order and vary the input you want to study.
+        #
+        # Each side's metadata["answer"] scores its ordinary prediction. The pair's
+        # expected_answer scores the patched recipient. Supply these as strings, e.g. "12".
+        # Scoring requires the exact answer tokens followed by EOS, so leave room for both
+        # in --max-new-tokens. You may omit any answer whose prediction you only want to
+        # inspect: patch.py still saves its generated tokens and logits, with correct=None.
+        #
+        # Choose the component and token positions on the patch.py command line. The default
+        # last_prompt picks the last token independently on each side (the final "=" below).
+        # For a task-defined position, return its index from find_positions_of_interest in
+        # src/inference.py. Its metadata argument is the metadata for that side of the pair.
+        # A self-patch control uses the same prompt and position on both sides: the recipient
+        # and patched predictions should agree, including their logits up to numerical precision.
+        #
+        # Example (paired single-digit addition, 4-shot) -- uncomment to try:
+        #
+        #     import random
+        #
+        #     pairs = []
+        #     for _ in range(num_pairs):
+        #         shots = []
+        #         for _ in range(4):
+        #             x, y = random.randrange(10), random.randrange(10)
+        #             shots.append(f"{x}+{y}={x + y}")
+        #         context = "\n".join(shots) + "\n"
+        #         a = random.randrange(10)
+        #         donor_b, recipient_b = random.sample(range(10), 2)
+        #         pairs.append({
+        #             "donor": {
+        #                 "prompt": context + f"{a}+{donor_b}=",
+        #                 "metadata": {"a": a, "b": donor_b, "answer": str(a + donor_b)},
+        #             },
+        #             "recipient": {
+        #                 "prompt": context + f"{a}+{recipient_b}=",
+        #                 "metadata": {"a": a, "b": recipient_b, "answer": str(a + recipient_b)},
+        #             },
+        #             "expected_answer": str(a + donor_b),
+        #         })
+        #     return pairs
+        #
+        # For donor "7+5=" and recipient "7+1=", the ordinary answers are "12" and "8".
+        # If the patch transfers the second operand, the recipient should now produce "12".
+        # Copying the donor's whole answer makes the same prediction on this pair. To tell
+        # those hypotheses apart, try donating from "7+5=" to "3+2=": transferring just the
+        # second operand predicts "8", whereas transferring the donor answer predicts "12".
+        raise NotImplementedError(
+            "Implement generate_pairs() for your patching experiment -- see the example in comments."
+        )
