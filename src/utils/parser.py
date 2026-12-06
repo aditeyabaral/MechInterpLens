@@ -61,6 +61,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="Random seed for reproducibility. Defaults to 42.",
     )
 
+    parser.add_argument(
+        "--ablation-position",
+        help="Omit to ablate at every token position. With --intervention, pass 'last_prompt_token' "
+        "for the final input token. To target another token, return its zero-based index under a name "
+        "in src/inference.py's find_positions_of_interest() and pass that name here (e.g. 'operator'). "
+        "Only prompts containing the selected position are scored.",
+    )
+
     # --- Core mechinterp toggles (capture + intervention) ---
     # The flags are generic; their specifics are defined by your inference code:
     #   - what activations / token positions --capture-activations records, and
@@ -83,7 +91,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=str,
         default=None,
         help="Path to an intervention spec (e.g. the output json of src/analysis/lasso.py) listing "
-        "neurons/heads to ablate, or 'all' to ablate every MLP neuron and attention head of --layers "
+        "neurons/heads or named groups to ablate, or 'all' to ablate every MLP neuron and attention head of --layers "
         "one at a time. When provided, an ablation sweep is run after the baseline.",
     )
     parser.add_argument(
