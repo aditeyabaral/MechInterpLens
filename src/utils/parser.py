@@ -61,14 +61,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="Random seed for reproducibility. Defaults to 42.",
     )
 
-    parser.add_argument(
-        "--ablation-position",
-        help="Omit to ablate at every token position. With --intervention, pass 'last_prompt_token' "
-        "for the final input token. To target another token, return its zero-based index under a name "
-        "in src/inference.py's find_positions_of_interest() and pass that name here (e.g. 'operator'). "
-        "Only prompts containing the selected position are scored.",
-    )
-
     # --- Core mechinterp toggles (capture + intervention) ---
     # The flags are generic; their specifics are defined by your inference code:
     #   - what activations / token positions --capture-activations records, and
@@ -99,7 +91,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         choices=["zero", "mean"],
         default="zero",
         help="How the sweep switches a component off: 'zero' (default) sets it to 0; 'mean' sets it to its average "
-        "over every prompt-and-answer token.",
+        "over every prompt-and-answer token (with --ablation-position, its average at that position).",
+    )
+    parser.add_argument(
+        "--ablation-position",
+        type=str,
+        default=None,
+        help="Where in the sequence the sweep ablates (needs --intervention). Omit to ablate at every token "
+        "position. Pass 'last_prompt_token' for the final input token. To target another token, return its "
+        "zero-based index under a name in src/inference.py's find_positions_of_interest() and pass that name "
+        "here (e.g. 'operator'). Only prompts containing the selected position are scored.",
     )
     parser.add_argument(
         "--batch-size",
