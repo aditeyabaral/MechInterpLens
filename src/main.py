@@ -3,11 +3,13 @@
 Normal mode:   run N prompts, save the answers (and, with --capture-activations, the activations).
 Intervention mode (--intervention <lasso_shortlist.json>, or --intervention all for every neuron and head):
     Run the same N prompts without hooks (baseline), then for each important
-    neuron/head in the JSON re-run the same N prompts with that feature zeroed,
-    recording how far task accuracy drops when it's gone (src/analysis/plot_ablations.py
-    can turn those drops into a heatmap). Each ablated model is scored by teacher forcing
-    (see inference.score_teacher_forced): one forward pass per batch of prompts instead
-    of generating every answer token by token, which also gives the accuracy at each answer step.
+    neuron/head in the JSON (and each named group of them) re-run the same N prompts with it
+    ablated (zeroed, or set to its mean with --ablation-type mean; at every token, or only at
+    --ablation-position), recording how far task accuracy drops when it's gone
+    (src/analysis/plot_ablations.py can turn those drops into a heatmap). Each ablated model is
+    scored by teacher forcing (see inference.score_teacher_forced): one forward pass per batch of
+    prompts instead of generating every answer token by token, which also gives the accuracy at
+    each answer step.
 
 ================================ ADAPTING THIS TEMPLATE ================================
 This file runs out of the box once you implement your task's prompts. Every place you
@@ -16,10 +18,11 @@ The extension points, in the order you'll likely touch them:
 
   1. src/utils/dataset.py  PromptDataset.generate_prompts  -- build the prompts to run.   [required]
   2. src/inference.py      find_answer_span                -- locate the answer token in the generation.
-  3. src/inference.py      find_positions_of_interest      -- prompt positions to capture (--capture-activations).
+  3. src/inference.py      find_positions_of_interest      -- prompt positions to capture (--capture-activations)
+                                                              or to ablate at (--ablation-position).
   4. src/utils/parser.py   add_arguments                   -- add any task-specific CLI arguments.
   5. src/utils/dir.py      generate_output_path            -- name your saved output files.
-  6. "Intervention mode" below                             -- the format of your --intervention spec file.
+  6. src/utils/interventions.py ablation_jobs               -- the format of your --intervention spec file.
 
 To train a small model from scratch first, see src/train/ (tokenizer -> dataset -> model),
 which has its own TODO markers.
@@ -40,6 +43,7 @@ import inference
 import utils
 from model import load_model
 from utils.dataset import PromptDataset
+from utils.interventions import ablation_jobs
 
 
 def _default_max_new_tokens(model: TransformerBridge, dataset: PromptDataset) -> int:
@@ -63,6 +67,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     print(args)
 
+    if args.ablation_position is not None and args.intervention is None:
+        parser.error("--ablation-position requires --intervention")
+
     # 2. Seed Python, NumPy, and PyTorch, including its CUDA and MPS generators.
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -80,6 +87,27 @@ if __name__ == "__main__":
     #    you implement. If your task needs extra parameters (operator, few-shot count, ...), add them as
     #    CLI args in src/utils/parser.py and forward them here.
     dataset = utils.dataset.PromptDataset.generate_prompts(num_prompts=args.num_prompts)
+    # With --ablation-position, find that token in every prompt and keep only the prompts that have it,
+    # so the baseline and every ablation are scored on the same prompts. positions[i] is the token
+    # index to ablate at in the i-th kept prompt.
+    positions = None
+    if args.ablation_position is not None:
+        positions = []
+        selected = []
+        for entry in dataset.prompts:
+            length = model.to_tokens(entry["prompt"]).shape[1]
+            position = inference.resolve_prompt_position(model, entry, args.ablation_position, length)
+            if position is not None:
+                selected.append(entry)
+                positions.append(position)
+        print(f"Position {args.ablation_position!r} present in {len(positions)}/{len(dataset)} prompts")
+        if not selected:
+            raise ValueError(
+                f"No prompts have position {args.ablation_position!r}. Use 'last_prompt_token' or return this "
+                "name with a token index from find_positions_of_interest() in src/inference.py."
+            )
+        dataset.prompts = selected
+
     # An ablation sweep scores answers, so check for them before the (possibly long) baseline run.
     missing_answer = any(entry.get("metadata", {}).get("answer") is None for entry in dataset.prompts)
     if args.intervention is not None and missing_answer:
@@ -87,6 +115,32 @@ if __name__ == "__main__":
     if args.max_new_tokens is None:
         args.max_new_tokens = _default_max_new_tokens(model, dataset)
         print(f"--max-new-tokens: {args.max_new_tokens} (the longest answer plus <eos>)")
+
+    # Likewise read the --intervention spec now, so a malformed one fails before the baseline run.
+    if args.intervention is not None:
+        # The spec is the lasso_shortlist.json written by src/analysis/lasso.py: analysis["layers"][L][condition]
+        # is {"features": [indices], "weight": [coeffs]}. Feature indices below num_mlp_neurons are
+        # MLP neurons; the rest are attention heads (offset by num_mlp). We ablate each flagged
+        # feature individually (a sweep) and record which conditions flagged it.
+        # With --intervention all, the spec is built here instead: every MLP neuron and head of every
+        # layer in --layers, under one condition "all". For a small model this exhaustive sweep is
+        # affordable, and it can't miss a component that a shortlist (e.g. the lasso's) left out.
+        # A spec can also name "groups" of components to ablate together (see src/utils/interventions.py).
+        # TODO: if you write your own spec format, adapt ablation_jobs in src/utils/interventions.py,
+        # which builds the {layer_idx: [indices]} ablation dicts scored in step 8b.
+        if args.intervention == "all":
+            analysis = {
+                "num_mlp_neurons": model.cfg.d_mlp,
+                "layers": {
+                    str(layer): {"all": {"features": list(range(model.cfg.d_mlp + model.cfg.n_heads))}}
+                    for layer in layers
+                },
+            }
+        else:
+            with open(args.intervention) as f:
+                analysis = json.load(f)
+
+        jobs = ablation_jobs(analysis, model.cfg.n_layers, model.cfg.d_mlp, model.cfg.n_heads)
 
     # 6. Baseline run: generate on every prompt and capture activations per --capture-activations (no
     #    ablation here). This runs in BOTH modes -- it's the saved output in normal mode, and the
@@ -136,35 +190,14 @@ if __name__ == "__main__":
     # 8b. Intervention mode: re-run the prompts many times, each with one component knocked out,
     #     to measure which components causally matter. Results are saved alongside the baseline.
     else:
-        # The spec is the lasso_shortlist.json written by src/analysis/lasso.py: analysis["layers"][L][condition]
-        # is {"features": [indices], "weight": [coeffs]}. Feature indices below num_mlp_neurons are
-        # MLP neurons; the rest are attention heads (offset by num_mlp). We ablate each flagged
-        # feature individually (a sweep) and record which conditions flagged it.
-        # With --intervention all, the spec is built here instead: every MLP neuron and head of every
-        # layer in --layers, under one condition "all". For a small model this exhaustive sweep is
-        # affordable, and it can't miss a component that a shortlist (e.g. the lasso's) left out.
-        # TODO: if you write your own spec format, adapt this block to build the
-        # {layer_idx: [indices]} ablation dicts passed to the scoring below.
-        if args.intervention == "all":
-            analysis = {
-                "num_mlp_neurons": model.cfg.d_mlp,
-                "layers": {
-                    str(layer): {"all": {"features": list(range(model.cfg.d_mlp + model.cfg.n_heads))}}
-                    for layer in layers
-                },
-            }
-        else:
-            with open(args.intervention) as f:
-                analysis = json.load(f)
-
-        num_mlp = analysis["num_mlp_neurons"]
+        joint_ablations = []
         ablations: list[dict] = []
 
         # Baseline accuracy (no ablation): the reference each ablated run is compared against to get
         # its accuracy_drop. Teacher forcing scores every prompt in one batched forward pass per
         # ablation. As a check, it is compared prompt by prompt with the generated baseline, which is
         # scored by the same rule (src/train/scoring.py): the two should agree on every prompt.
-        batches, names = inference.build_teacher_forced_batches(model, dataset, args.batch_size)
+        batches, names = inference.build_teacher_forced_batches(model, dataset, args.batch_size, positions)
         baseline_correct = inference.score_teacher_forced(model, batches, len(dataset), len(names))
         baseline_whole = inference.whole_answer_correct(baseline_correct)
         generated = [bool(row["result"]["correct"]) for row in result]
@@ -177,61 +210,42 @@ if __name__ == "__main__":
             )
         baseline_accuracy = inference.accuracy(baseline_whole)
         baseline_step_accuracy = inference.step_accuracy(baseline_correct, names)
-        # --ablation-type mean: each component's average output over every token of these sequences,
-        # computed once on the unablated model; ablating then sets a component to this instead of 0.
+        # --ablation-type mean: each component's average output over every token of these sequences (or,
+        # with --ablation-position, over the ablated token of each), computed once on the unablated model;
+        # ablating then sets a component to this instead of 0.
         means = None
-        if args.ablation_type == "mean":
-            means = inference.mean_activations(model, batches, [int(layer) for layer in analysis["layers"]])
+        if args.ablation_type == "mean" and jobs:
+            means = inference.mean_activations(
+                model, batches, sorted({layer for _, mlp, heads in jobs for layer in mlp.keys() | heads.keys()})
+            )
         run_metadata.update(
             {"step_names": names, "tf_generation_mismatches": mismatches, "batch_size": args.batch_size}
         )
 
-        layers_iter = tqdm(list(analysis["layers"].items()), desc="Layers", position=0)
-        for layer_str, layer_conditions in layers_iter:
-            layer_idx = int(layer_str)
-            # The features to test are those flagged by ANY condition at this layer (their union).
-            all_features = sorted({f for entry in layer_conditions.values() for f in entry["features"]})
-
-            for feat_idx in tqdm(all_features, desc=f"Layer {layer_idx} features", position=1, leave=False):
-                if feat_idx < num_mlp:
-                    mlp_abl = {layer_idx: [feat_idx]}
-                    head_abl = None
-                    feat_type, local_idx = "mlp", feat_idx
-                else:
-                    mlp_abl = None
-                    head_abl = {layer_idx: [feat_idx - num_mlp]}
-                    feat_type, local_idx = "head", feat_idx - num_mlp
-
-                entry = {
-                    "layer_idx": layer_idx,
-                    "feature_idx": feat_idx,
-                    "type": feat_type,
-                    "local_idx": local_idx,
-                    # which conditions flagged this feature as important
-                    "conditions": [
-                        name for name, entry in layer_conditions.items() if feat_idx in set(entry["features"])
-                    ],
+        for entry, mlp_abl, head_abl in tqdm(jobs, desc="Scoring interventions"):
+            correct = inference.score_teacher_forced(
+                model, batches, len(dataset), len(names), mlp_ablation=mlp_abl, head_ablation=head_abl, means=means
+            )
+            ablated_accuracy = inference.accuracy(inference.whole_answer_correct(correct))
+            step_accuracy = inference.step_accuracy(correct, names)
+            step_accuracy_drop = {step: baseline_step_accuracy[step] - acc for step, acc in step_accuracy.items()}
+            entry.update(
+                {
+                    # Per answer step (metadata["step_names"]).
+                    "step_accuracy": step_accuracy,
+                    "step_accuracy_drop": step_accuracy_drop,
+                    # [prompts, steps] uint8, kept so the drops can be split by any property of the
+                    # prompts later (e.g. carry vs no carry), without re-running the sweep.
+                    "correct": correct,
                 }
-                correct = inference.score_teacher_forced(
-                    model, batches, len(dataset), len(names), mlp_ablation=mlp_abl, head_ablation=head_abl, means=means
-                )
-                ablated_accuracy = inference.accuracy(inference.whole_answer_correct(correct))
-                step_accuracy = inference.step_accuracy(correct, names)
-                step_accuracy_drop = {step: baseline_step_accuracy[step] - acc for step, acc in step_accuracy.items()}
-                entry.update(
-                    {
-                        # Per answer step (metadata["step_names"]).
-                        "step_accuracy": step_accuracy,
-                        "step_accuracy_drop": step_accuracy_drop,
-                        # [prompts, steps] uint8, kept so the drops can be split by any property of the
-                        # prompts later (e.g. carry vs no carry), without re-running the sweep.
-                        "correct": correct,
-                    }
-                )
-                # Keep only the accuracy stats (and the small per-prompt step matrix), not the heavy
-                # ablated rows: the baseline is saved once below, and that drop is all the downstream
-                # analysis (e.g. src/analysis/plot_ablations.py) needs.
-                entry.update({"accuracy": ablated_accuracy, "accuracy_drop": baseline_accuracy - ablated_accuracy})
+            )
+            # Keep only the accuracy stats (and the small per-prompt step matrix), not the heavy
+            # ablated rows: the baseline is saved once below, and that drop is all the downstream
+            # analysis (e.g. src/analysis/plot_ablations.py) needs.
+            entry.update({"accuracy": ablated_accuracy, "accuracy_drop": baseline_accuracy - ablated_accuracy})
+            if "group" in entry:
+                joint_ablations.append(entry)
+            else:
                 ablations.append(entry)
 
         run_metadata.update(
@@ -241,6 +255,8 @@ if __name__ == "__main__":
                 "baseline_generation_accuracy": inference.accuracy(torch.tensor(generated)),
             }
         )
+        if positions is not None:
+            run_metadata.update({"ablation_position": args.ablation_position, "positions": positions})
         save_data = {
             "baseline": result,
             "baseline_accuracy": baseline_accuracy,
@@ -250,6 +266,9 @@ if __name__ == "__main__":
             "ablations": ablations,
             "metadata": run_metadata,
         }
+
+        if joint_ablations:
+            save_data["joint_ablations"] = joint_ablations
 
     torch.save(save_data, output_path)
     print(f"Saved results to {output_path}")
