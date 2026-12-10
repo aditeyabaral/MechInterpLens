@@ -108,6 +108,7 @@ class PromptDataset:
             and may have its own `"metadata"` dict, just like an entry from generate_prompts.
             The optional top-level `"expected_answer"` is the predicted answer after patching.
         """
+        # ----------------------------------------------------------------------------------- #
         # TODO (paired patching only): choose two prompts and predict what transferring an
         # activation between them should do. Return the list of pairs directly.
         #
@@ -123,11 +124,12 @@ class PromptDataset:
         # inspect: patch.py still saves its generated tokens and logits, with correct=None.
         #
         # Choose the component and token positions on the patch.py command line. The default
-        # last_prompt picks the last token independently on each side (the final "=" below).
+        # last_prompt_token picks the last token independently on each side (the final "=" below).
         # For a task-defined position, return its index from find_positions_of_interest in
         # src/inference.py. Its metadata argument is the metadata for that side of the pair.
         # A self-patch control uses the same prompt and position on both sides: the recipient
         # and patched predictions should agree, including their logits up to numerical precision.
+        # ----------------------------------------------------------------------------------- #
         #
         # Example (paired single-digit addition, 4-shot) -- uncomment to try:
         #
@@ -135,13 +137,13 @@ class PromptDataset:
         #
         #     pairs = []
         #     for _ in range(num_pairs):
-        #         shots = []
+        #         shots = []                                    # the same solved examples on both sides
         #         for _ in range(4):
-        #             x, y = random.randrange(10), random.randrange(10)
-        #             shots.append(f"{x}+{y}={x + y}")
+        #             a, b = random.randint(0, 9), random.randint(0, 9)
+        #             shots.append(f"{a}+{b}={a + b}")
         #         context = "\n".join(shots) + "\n"
-        #         a = random.randrange(10)
-        #         donor_b, recipient_b = random.sample(range(10), 2)
+        #         a = random.randint(0, 9)                      # the first operand, shared
+        #         donor_b, recipient_b = random.sample(range(10), 2)  # two different second operands
         #         pairs.append({
         #             "donor": {
         #                 "prompt": context + f"{a}+{donor_b}=",
@@ -160,6 +162,8 @@ class PromptDataset:
         # Copying the donor's whole answer makes the same prediction on this pair. To tell
         # those hypotheses apart, try donating from "7+5=" to "3+2=": transferring just the
         # second operand predicts "8", whereas transferring the donor answer predicts "12".
+        #
+        # ----------------------------------------------------------------------------------- #
         raise NotImplementedError(
             "Implement generate_pairs() for your patching experiment -- see the example in comments."
         )
