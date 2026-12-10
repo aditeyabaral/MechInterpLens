@@ -39,9 +39,9 @@ SHARED NODES: components that survive in EVERY setting are the shared-circuit ca
 that look causally necessary regardless of the setting. They are ringed with a bold red border in all
 panels (including the combined one), so they stand out wherever they appear.
 
-TERMINAL OUTPUT: alongside the images, it also prints each setting's survivors layer by layer with
-their accuracy drops (highest first) -- the same information the diagram encodes, in a form you can
-read, copy, or grep without opening the figures.
+TERMINAL OUTPUT: alongside the images, it also prints a table of each setting's survivors layer by
+layer with their accuracy drops in percentage points (highest first) -- the same information the
+diagram encodes, in a form you can read or copy without opening the figures.
 
 Nothing here needs editing to run: the layer count, head count and MLP/head split (num_mlp) all come
 from each file's saved metadata (via the shared loaders in src/utils/ablations.py), and every .pt in
@@ -69,6 +69,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib
+from rich.table import Table
 
 matplotlib.use("Agg")  # headless backend: render to a file without a display server
 import matplotlib.pyplot as plt  # noqa: E402
@@ -86,6 +87,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # the figure helpers live in utils/plotting.py (also shared).
 from utils.ablations import common_layout, discover_settings, load_settings, neuron_label  # noqa: E402
 from utils.plotting import categorical_color_map, save_figure  # noqa: E402
+from utils.tables import print_table  # noqa: E402
 
 # Node styling: EVERY neuron/head is drawn at the same size so the whole population is visible;
 # survivors are told apart by COLOUR (type) against grey non-survivors, not by size.
@@ -130,40 +132,36 @@ def compute_survivors(ablations: list[dict[str, Any]], layers: list[int], percen
     return survivors
 
 
-def _print_survivors(label: str, ablations: list[dict[str, Any]], survivors: dict[int, set[int]], num_mlp: int) -> None:
+def _print_survivors(
+    label: str, ablations: list[dict[str, Any]], survivors: dict[int, set[int]], num_mlp: int, metric: str
+) -> None:
     """Print one setting's surviving components and their accuracy drops (deltas), layer by layer.
 
     The same information the diagram encodes, but as text: for each layer it lists the survivors
     (the top-percentile components from `compute_survivors`) sorted by accuracy_drop descending, each
-    tagged L{layer}{MLP|A}{local} (via `neuron_label`) and annotated with its drop. Layers with no
-    survivors are skipped.
+    tagged L{layer}{MLP|A}{local} (via `neuron_label`) and annotated with its drop in percentage
+    points. Layers with no survivors have no rows.
 
     Args:
         label: The setting label (its .pt filename stem).
         ablations: That setting's summary list from `load_ablations` (carries the accuracy_drop).
         survivors: That setting's survivor sets from `compute_survivors`.
         num_mlp: The MLP|head split -- feat < num_mlp is an MLP neuron, the rest are attention heads.
+        metric: The --metric the drops were loaded with (shown in the table's title).
     """
     drops: dict[int, dict[int, float]] = defaultdict(dict)  # drops[layer_idx][feature_idx] = accuracy_drop
     for a in ablations:
         drops[a["layer_idx"]][a["feature_idx"]] = a["accuracy_drop"]
 
-    print(f"  [{label}] surviving components per layer (tag=accuracy_drop, highest first):")
-    printed_any = False
+    table = Table("Layer", "Component", "Type", "Drop pp", title=f"{label} · {metric}")
     for layer in sorted(survivors):
-        feats = survivors[layer]
-        if not feats:
-            continue
-        printed_any = True
-        ranked = sorted(feats, key=lambda f: drops[layer].get(f, 0.0), reverse=True)
-        tags = [
-            f"{neuron_label(layer, 'mlp' if f < num_mlp else 'head', f if f < num_mlp else f - num_mlp)}"
-            f"={drops[layer].get(f, 0.0):+.3f}"
-            for f in ranked
-        ]
-        print(f"    L{layer}: " + ", ".join(tags))
-    if not printed_any:
-        print("    (none -- the percentile filter kept nothing; try a lower --percentile)")
+        for feature in sorted(survivors[layer], key=lambda f: (-drops[layer][f], f)):
+            kind = "mlp" if feature < num_mlp else "head"
+            index = feature if kind == "mlp" else feature - num_mlp
+            table.add_row(str(layer), neuron_label(layer, kind, index), kind, f"{100 * drops[layer][feature]:+.2f}")
+    if not table.row_count:
+        table.caption = "None: the percentile filter kept nothing; try a lower --percentile."
+    print_table(table)
 
 
 def _compute_shared(survivors_per_setting: dict[str, dict[int, set[int]]], layers: list[int]) -> dict[int, set[int]]:
@@ -381,7 +379,13 @@ def _save_setting_figure(
     fig, ax = plt.subplots(figsize=(max(4.0 * len(layers), 10.0), 8.0))
     draw_setting_panel(survivors, shared, layers, num_mlp, num_heads, ax, label)
     ax.legend(handles=_node_legend_handles(), loc="upper right", ncol=1, fontsize=7, framealpha=0.9)
-    fig.tight_layout()
+    fig.text(
+        0.5,
+        0.015,
+        "Lines link surviving components in adjacent layers. Effects were measured per component.",
+        ha="center",
+    )
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
     save_figure(fig, out)
 
 
@@ -425,7 +429,13 @@ def _save_combined_figure(
         fontsize=7,
         framealpha=0.9,
     )
-    fig.tight_layout()
+    fig.text(
+        0.5,
+        0.015,
+        "Lines link surviving components in adjacent layers. Effects were measured per component.",
+        ha="center",
+    )
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
     save_figure(fig, out)
 
 
@@ -521,7 +531,7 @@ if __name__ == "__main__":
     # Print the surviving components (top percentile) and their accuracy drops per layer, so the same
     # information the diagram encodes is also readable in the terminal.
     for label, (ablations, _) in loaded.items():
-        _print_survivors(label, ablations, survivors_per_setting[label], num_mlp)
+        _print_survivors(label, ablations, survivors_per_setting[label], num_mlp, args.metric)
 
     _make_circuit_figures(survivors_per_setting, layers, num_mlp, num_heads, out_dir)
 
