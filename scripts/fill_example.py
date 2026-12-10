@@ -52,5 +52,7 @@ if __name__ == "__main__":
     _replace(model, 'TOKENIZER_NAME: str = ""', 'TOKENIZER_NAME: str = "./artifacts/tokenizer"')
     _replace(model, 'DATASET_NAME: str = ""', 'DATASET_NAME: str = "./artifacts/dataset"')
 
-    _uncomment_example(src / "utils/dataset.py", "# Example (single-digit addition, 4-shot)", "        ")
+    prompts = src / "utils/dataset.py"
+    _uncomment_example(prompts, "# Example (single-digit addition, 4-shot)", "        ")  # generate_prompts
+    _uncomment_example(prompts, "# Example (paired single-digit addition, 4-shot)", "        ")  # generate_pairs
     print("Filled in the single-digit addition example.")
