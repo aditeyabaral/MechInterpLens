@@ -17,7 +17,8 @@ def print_table(table: Table) -> None:
     instead of being read as Rich style tags.
     """
     console = Console(markup=False)
-    if not console.is_terminal:
+    # Not console.is_terminal: Jupyter sets FORCE_COLOR, which makes Rich treat a %%bash cell's pipe as a terminal.
+    if not console.file.isatty():
         natural_width = console.measure(table, options=console.options.update_width(10_000)).maximum
         console.width = max(console.width, natural_width)
     console.print(table)
