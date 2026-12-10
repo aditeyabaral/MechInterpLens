@@ -19,11 +19,14 @@ from typing import Any
 
 import numpy as np
 import torch
+from rich.table import Column, Table
 from scipy.stats import spearmanr
 
-# This script lives in src/analysis/; put src/ on the import path so inference.py resolves when run from the repo root.
+# This script lives in src/analysis/; put src/ on the import path so inference.py and utils.* resolve when run from
+# the repo root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import inference  # noqa: E402
+from utils.tables import print_table  # noqa: E402
 
 
 def _spearman(a: list[float], b: list[float]) -> float | None:
@@ -88,8 +91,12 @@ if __name__ == "__main__":
     result = split_half(
         data["baseline_correct"], data["ablations"], data["metadata"]["step_names"], args.meaningful_drop
     )
+    table = Table(Column("Metric", overflow="fold"), "Spearman (all)", "Meaningful", "Spearman (meaningful)")
     for metric, stats in result.items():
-        print(
-            f"{metric}: Spearman over all components {stats['all']}, over the {stats['n_meaningful']} "
-            f"meaningful ones {stats['meaningful']}"
+        table.add_row(
+            metric,
+            "—" if stats["all"] is None else f"{stats['all']:.4f}",
+            str(stats["n_meaningful"]),
+            "—" if stats["meaningful"] is None else f"{stats['meaningful']:.4f}",
         )
+    print_table(table)
