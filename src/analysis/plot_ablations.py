@@ -30,6 +30,12 @@ ablated_accuracy), or the drop chosen with --metric. Un-measured cells are grey.
      load-bearing in both (a shared mechanism); points far off it matter in one setting but not the
      other (the model solves the two settings with different circuitry).
 
+TERMINAL OUTPUT: before plotting, each run's per-component numbers are printed as a table
+(src/utils/ablation_report.py): baseline and ablated accuracy, the drop in percentage points, and how
+many prompts went right -> wrong ("lost") and wrong -> right ("gained"), for every component and joint
+group the run ablated. --group-by splits each row by a prompt metadata field, --sort-by drop puts the
+largest drops first, and --show-steps adds the losses at each answer step.
+
 Nothing here needs editing to run -- the layer count, head count and MLP/head split (num_mlp) all
 come from each file's saved metadata, and every .pt in --dir is used as a setting (labelled by its
 filename, which is how it appears on the scatter axes and in the saved figure names).
@@ -64,6 +70,7 @@ WHAT YOU CAN CHANGE / HOW TO EXTEND:
 import argparse
 import itertools
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +85,7 @@ from matplotlib.lines import Line2D  # noqa: E402  (proxy handles for the scatte
 # This script lives in src/analysis/; put src/ on the import path so utils.* resolves when run
 # as `python src/analysis/plot_ablations.py` from the repo root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from utils.ablation_report import print_ablation_report  # noqa: E402
 from utils.ablations import common_layout, discover_settings, infer_num_mlp, load_settings, neuron_label  # noqa: E402
 from utils.plotting import categorical_color_map, save_figure  # noqa: E402
 
@@ -371,6 +379,23 @@ if __name__ == "__main__":
         "over the answer steps) or step:<name> for one step, e.g. step:step0 (the answer's first token) or "
         "step:eos (stopping).",
     )
+    parser.add_argument(
+        "--group-by",
+        help="A prompt metadata field to split the terminal table by (one row per component and value), e.g. "
+        "a field telling carry from no carry. The figures always use every prompt.",
+    )
+    parser.add_argument(
+        "--sort-by",
+        choices=["saved", "drop"],
+        default="saved",
+        help="Order of the terminal table's rows: 'saved' (default) keeps the sweep's order; 'drop' puts the "
+        "largest drop under --metric first.",
+    )
+    parser.add_argument(
+        "--show-steps",
+        action="store_true",
+        help="Include losses / eligible prompts for each answer step and EOS in the terminal table.",
+    )
     args = parser.parse_args()
 
     sns.set_theme(style="whitegrid")
@@ -382,7 +407,11 @@ if __name__ == "__main__":
 
     if args.metric != "accuracy_drop":
         DROP_LABEL = f"{args.metric.removesuffix('_accuracy_drop').replace('_', ' ')} accuracy drop"
-    loaded = load_settings(settings, args.metric)  # {label: (summary, metadata)}; each ~1GB file read once
+    loaded = load_settings(
+        settings,
+        args.metric,
+        partial(print_ablation_report, group_by=args.group_by, sort_by=args.sort_by, show_steps=args.show_steps),
+    )  # {label: (summary, metadata)}; each ~1GB file read once
     if not loaded:
         raise SystemExit(
             f"No usable intervention runs among {sorted(settings)} -- the .pt files may be incomplete "
@@ -398,7 +427,8 @@ if __name__ == "__main__":
     # Everything each needs (layers, head count, MLP/head split) comes from that file's own metadata,
     # with infer_num_mlp as a fallback for files saved before main.py recorded num_mlp_neurons.
     for label, (ablations, metadata) in loaded.items():
-        layers = metadata.get("layer_indices") or sorted({a["layer_idx"] for a in ablations})
+        # A shortlist can ablate layers outside --layers, so take the union, sorted (as common_layout does).
+        layers = sorted(set(metadata.get("layer_indices") or []) | {a["layer_idx"] for a in ablations})
         num_heads = metadata.get("num_attention_heads", 0)
         num_mlp = infer_num_mlp(ablations, metadata)
         if num_mlp:
