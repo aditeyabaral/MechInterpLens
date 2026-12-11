@@ -4,8 +4,8 @@
 | --- | --- |
 | [Concepts](concepts.md) | A mechinterp primer: the big picture, every term the template uses, zero vs mean ablation, and what probes can and can't tell you |
 | [Building a model](building-a-model.md) | Steps 1–3: the tokenizer, the dataset and training |
-| [Analysing a model](analysing-a-model.md) | Steps 4–7: prompts, capturing activations, the lasso shortlist, ablation sweeps and their plots |
-| [Outputs](outputs.md) | Which token positions are recorded, what each run saves, and how to load it |
+| [Analysing a model](analysing-a-model.md) | Steps 4–7: prompts, capturing activations, the lasso shortlist, ablation sweeps (also at one position or in groups) with their plots and tables, and patching between prompts |
+| [Outputs](outputs.md) | Which token positions are recorded, what each run saves (captures, sweeps and patches), and how to load it |
 | [Customising](customising.md) | What to fill in for your task, tips and pitfalls, pretrained and non-GPT-2 models |
 | [After the sweep](after-the-sweep.md) | Reading the results critically, and techniques for finding out *how* a component works |
 | [Reading list](reading.md) | Papers, guides and courses, in the order to read them |
