@@ -126,8 +126,8 @@ for layer in range(model.cfg.n_layers):
 Here no head writes much: `L0A1` +0.33 and `L1A1` −0.70, although removing either destroys the answer
 (layer 1's MLP writes most of the logit). That's the lesson of this technique: a component can matter
 **indirectly**, by writing information that later components read, and direct attribution only sees
-the last step. (The same sum over every component, plus the biases, gives back the model's exact
-logit.)
+the last step. (The same sum over every head and MLP, plus the embeddings and the biases, gives back
+the model's exact logit.)
 
 The script averages every head's and every MLP layer's share over the prompts of any file `main.py`
 saved, for any answer token (`--step 1` for the second, the answer's length for the `<eos>`), and
@@ -213,8 +213,8 @@ one is a lucky find, not a guarantee.
 
 The script shows a neuron two ways: its average activation at every position of the prompt and answer
 (counted from the end of the prompt), and its activation at a captured position against any metadata
-key (`--by`; numbers are grouped into ranges, `--bin-width` sets their width, and `--color-by` colours
-the points by a second key):
+key (`--by`; a number is drawn as a scatter, with its many values grouped into ranges in the printed
+table, `--bin-width` sets their width, and `--color-by` colours the points by a second key):
 
 ```bash
 uv run python src/analysis/neuron.py -m saved_models captures/run.pt --layer 1 --neuron 13 --by sum --color-by carry
