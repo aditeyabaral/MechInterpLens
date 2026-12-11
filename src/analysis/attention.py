@@ -17,9 +17,12 @@ import argparse
 import sys
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+import matplotlib
 import torch
 from rich.table import Table
+
+matplotlib.use("Agg")  # headless backend: render to a file without a display server
+import matplotlib.pyplot as plt  # noqa: E402
 
 # This script lives in src/analysis/; put src/ on the import path so model.py and utils.* resolve when run from
 # the repo root.
@@ -57,18 +60,22 @@ if __name__ == "__main__":
 
     table = Table("Position", "Token", "Attends most to")
     for query in args.queries:
+        if not -len(tokens) <= query < len(tokens):
+            parser.error(f"--queries {query} is outside the prompt's {len(tokens)} tokens")
         query %= len(tokens)
-        top = pattern[query].argsort(descending=True)[: args.top].tolist()
+        # A position only attends to itself and earlier ones; later ones are masked (weight 0).
+        top = pattern[query, : query + 1].argsort(descending=True)[: args.top].tolist()
         table.add_row(
             str(query), repr(tokens[query]), ", ".join(f"{tokens[k]!r} at {k} ({pattern[query, k]:.2f})" for k in top)
         )
     table.title = f"{name} on {args.prompt!r}"
     print_table(table)
 
+    labels = [token.replace("\n", "\\n") for token in tokens]  # show a newline token as \n
     fig, ax = plt.subplots(figsize=(1 + 0.6 * len(tokens), 0.6 + 0.6 * len(tokens)))
     ax.imshow(pattern, cmap="Blues", vmin=0, vmax=1)
-    ax.set_xticks(range(len(tokens)), tokens)
-    ax.set_yticks(range(len(tokens)), tokens)
+    ax.set_xticks(range(len(tokens)), labels)
+    ax.set_yticks(range(len(tokens)), labels)
     ax.set(xlabel="attends to", ylabel="position", title=f"{name} attention on {args.prompt!r}")
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
