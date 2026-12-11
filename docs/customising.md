@@ -16,8 +16,9 @@ grep -rn TODO src/
 | `src/train/create_dataset.py` | `build_dataset`: your training data; `item_key` for the leakage check (optional) | building the model |
 | `src/train/train_model.py` | `TOKENIZER_NAME`, `DATASET_NAME`; `eval_categories` for per-category accuracy (optional) | building the model |
 | `src/utils/dataset.py` | `PromptDataset.generate_prompts`: the probe prompts | **required to analyse** |
+| `src/utils/dataset.py` | `PromptDataset.generate_pairs`: donor/recipient prompt pairs for `src/patch.py` | optional (patching only) |
 | `src/inference.py` | `find_answer_span`: which substring is "the answer" | optional (good default) |
-| `src/inference.py` | `find_positions_of_interest`: extra prompt positions to record (gets each prompt's metadata) | optional (default: none) |
+| `src/inference.py` | `find_positions_of_interest`: name prompt token positions for capture, ablation, and paired patching | optional (default: none) |
 | `src/utils/parser.py` | extra task-specific command-line arguments | optional |
 | `src/utils/dir.py` | `generate_output_path`: the output filename | optional (good default) |
 | `src/analysis/lasso.py` | `keep_row`, `assign_condition`, `build_target`: which rows, what to compare/predict | optional (good defaults) |
@@ -27,8 +28,10 @@ trained, the analysis side **runs as soon as you implement `PromptDataset.genera
 other extension point has a working default.
 
 To see the whole pipeline run before writing anything, fill everything in with the template's own
-example task (single-digit addition): `uv run python scripts/fill_example.py .` uncomments every
-example in place, so run it **in a copy** of the repository, not the one you'll work in.
+example task (single-digit addition): `uv run python scripts/fill_example.py .` fills in what that
+task needs (the tokenizer's characters, the dataset, the probe prompts and the prompt pairs for
+patching; the optional examples stay commented). It edits the files in place, so run it **in a copy**
+of the repository, not the one you'll work in.
 
 ## Tips and common pitfalls
 
@@ -70,9 +73,10 @@ There is **no architecture-specific code to edit**. The model is loaded through
 [TransformerLens](https://github.com/TransformerLensOrg/TransformerLens)'s `TransformerBridge`
 (`src/model.py`), which wraps any supported decoder-only HuggingFace model and re-exposes it with
 *uniform* hook names (`blocks.{i}.hook_resid_post`, `blocks.{i}.mlp.hook_post`,
-`blocks.{i}.attn.hook_z`, `hook_embed`). The capture loop and ablation code in `src/inference.py`
-reference only those names, so switching models is just a matter of pointing `--model-path` at a
-different Hub repo or local directory; the bridge reads the new model's config and `cfg.n_layers /
-n_heads / d_head` update automatically. Models without a learned positional embedding (e.g. Llama,
-whose rotary embedding acts inside attention) simply store `pos_embedding` as `None`. Only training
-(`src/train/train_model.py`) is GPT-2-specific: it builds a GPT-2 from scratch.
+`blocks.{i}.attn.hook_z`, `hook_embed`, `hook_pos_embed`, `blocks.0.hook_resid_pre`). The capture loop
+and ablation code in `src/inference.py` reference only those names, so switching models is just a
+matter of pointing `--model-path` at a different Hub repo or local directory; the bridge reads the new
+model's config and `cfg.n_layers / n_heads / d_head` update automatically. Models without a learned
+positional embedding (e.g. Llama, whose rotary embedding acts inside attention) simply store
+`pos_embedding` as `None`. Only training (`src/train/train_model.py`) is GPT-2-specific: it builds a
+GPT-2 from scratch.
