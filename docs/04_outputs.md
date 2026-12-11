@@ -38,24 +38,24 @@ configured (e.g. a `[256]` residual instead of `[768]`).
 {
   "baseline": [                     # one entry per prompt (intervention mode uses this key too)
     {
-      "prompt": "7+5=",
-      "prompt_length": 4,           # number of prompt tokens
+      "prompt": "07+05=",
+      "prompt_length": 6,           # number of prompt tokens
       "metadata": { ... },           # that prompt's ground truth, from PromptDataset
       "result": {
-        "text": "7+5=12<eos>",       # prompt + generation, decoded (special tokens included)
-        "completion": "12<eos>",     # just the generation
-        "output_ids": Tensor[7],     # prompt + generated token ids
+        "text": "07+05=21<eos>",     # prompt + generation, decoded (special tokens included)
+        "completion": "21<eos>",     # just the generation (the example task writes 12 ones digit first)
+        "output_ids": Tensor[9],     # prompt + generated token ids
         "correct": True,             # exactly the answer's tokens, then <eos> (None without an "answer")
-        "positions": {"answer_0": 4, "answer_1": 5},   # token index of each captured position
+        "positions": {"answer_0": 6, "answer_1": 7},   # token index of each captured position
         "activations": {             # activations at every captured position
           "answer_0": {-1: {...}, 0: {"residual": Tensor[768], "mlp": Tensor[3072], "heads": Tensor[12, 64]}, ...},
           ...                        # -1 = before block 0 (embeddings); find_positions_of_interest's names too
         },
         "logits": {"answer_0": ..., "answer_1": ..., "eos": ...},   # with --capture-logits only
         "answer": {
-          "token": "12",             # the answer (string), without the <eos> after it
+          "token": "21",             # the answer (string), without the <eos> after it
           "token_id": Tensor[2],     # its token ids
-          "position": 5,             # absolute index of its LAST token
+          "position": 7,             # absolute index of its LAST token
           "residual":        {0: Tensor[768],  1: ...},   # per layer
           "mlp_neurons":     {0: Tensor[3072], 1: ...},   # per layer (the neurons)
           "attn_heads":      {0: Tensor[12, 64], ...},    # per layer (per head)
@@ -105,7 +105,7 @@ cross-run scatter plots and a terminal table.
 
 Row `i` of every `correct` matrix is prompt `i` of `baseline`, so you can recompute a drop on any
 subset of the prompts. For example, does the most important component of the addition example
-matter equally for sums that carry and sums that don't? Run this from the repository root:
+matter equally for sums whose ones digits carry and sums whose don't? Run this from the repository root:
 
 ```python
 import sys
@@ -118,7 +118,7 @@ from utils.ablations import neuron_label
 
 data = torch.load("sweeps/zero.pt", weights_only=False)  # a sweep from main.py --intervention
 rows = data["baseline"]
-carry = torch.tensor([int(row["metadata"]["answer"]) >= 10 for row in rows])  # one bool per prompt
+carry = torch.tensor([row["metadata"]["carry"] for row in rows])  # one bool per prompt
 
 entry = max(data["ablations"], key=lambda a: a["accuracy_drop"])  # the component that matters most
 print("component:", neuron_label(entry["layer_idx"], entry["type"], entry["local_idx"]))
@@ -128,8 +128,8 @@ for name, subset in [("carry", carry), ("no carry", ~carry)]:
     print(f"  {name}: accuracy drop {baseline - ablated:.2f} ({int(subset.sum())} prompts)")
 ```
 
-On the model saved in the quickstart notebook, this prints that head `L0A1` is needed for both (a drop of 1.00 with carry,
-0.88 without): it isn't specific to carrying.
+On the model saved in the quickstart notebook, this prints that head `L1A1` is needed for both (a drop of 0.94 with carry,
+0.96 without): it isn't specific to carrying.
 
 ### Position-specific and joint interventions
 
