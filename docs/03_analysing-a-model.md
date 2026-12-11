@@ -7,9 +7,9 @@ in [concepts](01_concepts.md); what each run saves is described in [outputs](04_
 ## 4. Define your probe prompts
 
 Open `src/utils/dataset.py` and implement `PromptDataset.generate_prompts`. A prompt is just the
-input string you feed the model; end it right where you want the answer to begin (e.g. `"7+5="`).
+input string you feed the model; end it right where you want the answer to begin (e.g. `"47+85="`).
 These prompts *are* your experiment: they decide what behaviour you get to study. **This is the one
-thing you must implement to run the analysis.** A self-contained example (single-digit addition) is
+thing you must implement to run the analysis.** A self-contained example (two-digit addition) is
 included in comments: uncomment it to see the pipeline run end to end, then replace it.
 
 Each prompt carries a `metadata` dict with its ground truth; put the correct answer under `"answer"`
@@ -98,29 +98,30 @@ batch of prompts, instead of one per generated token per prompt. It also tells y
 ablation breaks: each ablation records `step_accuracy_drop` per answer token (`step0`, `step1`, …)
 and for stopping (`eos`).
 
-**A worked example.** Take the prompt `7+5=` (without few-shot examples, to keep it short) and its
-answer `12`. Teacher forcing feeds all seven tokens `7 + 5 = 1 2 <eos>` at once. A transformer
+**A worked example.** Take the example task's prompt `07+05=` and its answer `21` (12, written ones
+digit first). Teacher forcing feeds all nine tokens `0 7 + 0 5 = 2 1 <eos>` at once. A transformer
 predicts the *next* token at every position, so three of those predictions score the answer:
 
 | Position | Input token | Must predict | Step |
 | --- | --- | --- | --- |
-| 3 | `=` | `1` | `step0` |
-| 4 | `1` | `2` | `step1` |
-| 5 | `2` | `<eos>` | `eos` |
+| 5 | `=` | `2` | `step0` |
+| 6 | `2` | `1` | `step1` |
+| 7 | `1` | `<eos>` | `eos` |
 
 The answer counts as right only if all three are right. That is exactly when greedy generation
-would write `1`, then `2`, then stop: at each step generation feeds back what it just wrote, and if
+would write `2`, then `1`, then stop: at each step generation feeds back what it just wrote, and if
 every prediction so far was right, that is the correct answer, the same input teacher forcing used.
-If an ablation breaks only the `eos` row, the model still computes `12` but no longer stops.
+If an ablation breaks only the `eos` row, the model still writes `21` but no longer stops.
 
 ### Zero or mean ablation
 
 By default a component is switched off by setting it to 0. In a tiny model that is often a value
 the component never takes, so removing almost anything can look harmful. `--ablation-type mean` sets
 it to its *average* value instead (over every token of every prompt and its answer; with
-`--ablation-position`, [at that position](#ablating-a-position-or-a-group)), which removes
-only what the component says about *this* prompt: a gentler, often more telling test. Running both
-and comparing is a good habit; [concepts](01_concepts.md#zero-vs-mean-ablation) explains why.
+`--ablation-position`, [at that position](#ablating-a-position-or-a-group)), which mostly removes
+only what the component says about *this* prompt: a gentler, often more telling test. (An average
+over every token can still differ from what the component outputs at a given position.) Running
+both and comparing is a good habit; [concepts](01_concepts.md#zero-vs-mean-ablation) explains why.
 
 ### Did you use enough prompts?
 
@@ -165,7 +166,7 @@ by layer, with their accuracy drops (highest first), so the same information is 
 terminal:
 
 ```bash
-uv run python src/analysis/plot_circuits.py --dir <dir with your intervention .pt files> --output plots --percentile 99
+uv run python src/analysis/plot_circuits.py --dir <dir with your intervention .pt files> --output plots --percentile 97
 ```
 
 ![Circuit diagram of the toy addition model: the few neurons and heads whose removal hurts, linked layer to layer](../examples/img/circuit.png)
@@ -178,7 +179,7 @@ the default), `mean_step_accuracy_drop` (averaged over the answer steps), or one
 
 Omit `--ablation-position` to intervene at every position. To intervene only at the final
 input token, add `--ablation-position last_prompt_token` to a sweep. This built-in name
-works immediately. For the character-tokenized question `7+5=`, it selects the `=`
+works immediately. For the character-tokenized question `07+05=`, it selects the `=`
 where the model predicts the first answer digit.
 
 To target a task-specific position:
@@ -186,10 +187,10 @@ To target a task-specific position:
 1. Edit `find_positions_of_interest(model, prompt, metadata)` in `src/inference.py`.
    Find the token in `model.to_str_tokens(prompt)` and return its zero-based index under
    a name of your choice. The commented addition example defines `operator` and `eq_sign`
-   for the final question after any few-shot demonstrations.
+   (with few-shot demonstrations, those of the final question).
 2. Pass that exact key, for example
    `uv run python src/main.py -m saved_models --intervention all --ablation-position operator`.
-   For `7+5=` with no BOS or demonstrations, the function returns `{"operator": 1, "eq_sign": 3}`.
+   For `07+05=` with no BOS, the function returns `{"operator": 2, "eq_sign": 5}`.
    Compute the indices for each tokenized prompt so BOS and variable-length prefixes are included.
 3. Check the printed coverage. Omit the key or return `None` on prompts that lack the site.
    The baseline and ablations use the same eligible prompts. The sweep raises an error if
