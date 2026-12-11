@@ -36,6 +36,12 @@ file documents a *leakage-safe* recipe, and before anything is saved, `check_dat
 no question appears in two splits (fill in `item_key` to say what "the same question" means for your
 task, e.g. the same two operands).
 
+`--holdout` (default 0.5) sets the fraction of distinct questions kept for validation, so by default
+the model is scored on at least as many questions as it trains on, none of which it has seen. For
+interpretability this matters: a model that only memorised its training questions has no general
+procedure to find, and validation accuracy is how you know you're explaining one. Give your task
+enough distinct questions for that. Generalising can also take many more steps than fitting the training set (see the grokking note below).
+
 ```bash
 uv run python src/train/create_dataset.py --hub-name <user>/my-dataset
 ```
@@ -62,8 +68,14 @@ What happens during training:
   tokenizer) and how (`training_args`: every option you passed), so anyone can reproduce it.
 - **Evaluation.** Every `--eval-steps` the model generates an answer for every row of the
   validation split. An answer is right only if its tokens are exactly the answer's, followed by
-  `<eos>`. Fill in `eval_categories` for a per-category breakdown (e.g. carry vs no carry).
-- **The end.** The best checkpoint (by validation accuracy) is kept and saved. The final numbers
+  `<eos>`. Fill in `eval_categories` for a per-category breakdown (e.g. carry vs no carry). The
+  same scoring runs on a fixed random sample of training rows (as many as the validation split),
+  logged as `train_accuracy`: if it stays far above the validation accuracy, the model is
+  memorising its training questions rather than learning the task.
+- **The end.** The best checkpoint (by validation accuracy) is kept and saved. Only saved
+  checkpoints can be kept, so keep `--save-steps` equal to `--eval-steps` (both 500 by default): if
+  the model first reaches its best accuracy at an evaluation with no save, a later save that only
+  ties it doesn't count as better, and an older, worse checkpoint is kept. The final numbers
   (`eval_results.json`) and the training curves (`trainer_state.json`) are saved with the model.
 - **Interrupted runs.** With `--hub-name`, the latest full checkpoint (weights *and* optimizer
   state) is pushed to the repo's `last-checkpoint/` folder, so a run that dies (e.g. a lost Colab
