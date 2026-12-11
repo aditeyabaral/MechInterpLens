@@ -5,8 +5,8 @@ results critically, then suggests where to look to find out **how** those compon
 which is the research the template leaves to you ([concepts](concepts.md#what-this-template-does-and-doesnt-do)).
 
 The snippets below are runnable from the repository root after the
-[quickstart notebook](../examples/quickstart.ipynb) (they use its `saved_models/`, `captures/run.pt`
-and `sweeps/zero.pt`). Change the paths, layers and components for your own runs. The numbers quoted
+[quickstart notebook](../examples/quickstart.ipynb) (they use its `saved_models/` and
+`captures/run.pt`). Change the paths, layers and components for your own runs. The numbers quoted
 are what they print on the model saved in the quickstart notebook; a fresh run, especially on other
 hardware, trains a slightly different model, so its numbers (and which components come out on top)
 can differ.
@@ -28,9 +28,9 @@ can differ.
 - **The scatter** (with two or more runs). Points on the diagonal matter equally in both settings;
   points off it matter in one setting only. Comparing zero and mean ablation this way is a quick
   robustness check.
-- **Per-step drops** (`--metric step:<name>`). `step0` drops mean the component is needed for the
-  answer's first token; a drop only at `step:eos` means the model still writes the answer but no
-  longer stops.
+- **Per-step drops** (`--metric step:<name>`, or `plot_ablations.py --show-steps` for every step in
+  its table). `step0` drops mean the component is needed for the answer's first token; a drop only at
+  `step:eos` means the model still writes the answer but no longer stops.
 - **The split-half value** (`src/analysis/split_half.py`). Near 1 for the meaningful components means
   the ranking doesn't depend on which prompts you sampled. A low value means the ranking is noise:
   run more prompts before reading anything into it.
@@ -108,7 +108,7 @@ for layer in range(model.cfg.n_layers):
         print(f"  L{layer}A{head}: {effect.item():+.2f}")
 ```
 
-Here `L0A1` comes out at about −0.7: its *direct* effect on the answer is small and even negative,
+Here `L0A1` comes out at about −0.6: its *direct* effect on the answer is small and even negative,
 although removing it destroys the answer. That's the lesson of this technique: a component can matter
 **indirectly**, by writing information that later components read, and direct attribution only sees
 the last step. (The same sum over every component, plus the biases, gives back the model's exact
@@ -151,6 +151,8 @@ from `7+5=`, it predicts `'1'`, the first digit of `12`. This one head carries t
 the rest of the model computes the sum from. Patching is the standard way to go from "this matters" to
 "this is where the information flows"; the activation-patching papers in the
 [reading list](reading.md#methods-for-causal-analysis) cover how to choose prompts and metrics.
+To run the same patch over many prompt pairs and save every prediction, use `src/patch.py`
+(see [patching between prompts](analysing-a-model.md#patching-between-prompts)).
 
 ### 4. Inspecting a neuron: when does it fire?
 
@@ -174,8 +176,9 @@ for answer in sorted(by_answer, key=int):
     print(f"  answer {answer:>2}: mean activation {sum(values) / len(values):+.2f} ({len(values)} prompts)")
 ```
 
-On the quickstart's model, neuron 140 in layer 1 (one of the sweep's top components) is clearly
-active (between about +1.7 and +3.7) whenever the sum is below 10, and about 0 whenever it is 10 or more: it
+On the quickstart's model, neuron 140 in layer 1 (one of the mean sweep's top components) is clearly
+active (between about +1.9 and +4.1) whenever the sum is below 10, and about 0 for almost every sum of 10 or
+more (only the two prompts summing to 18 reach +0.9): it
 behaves like a "the answer has one digit" detector. Group by whatever your task's ground truth
 offers (operands, categories, answer length) to find such patterns. Keep in mind that a neuron can
 mix several features ([superposition](concepts.md#concepts-youll-need)), so a clean pattern like this
