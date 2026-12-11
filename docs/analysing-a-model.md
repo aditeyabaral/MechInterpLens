@@ -42,7 +42,8 @@ prints the baseline accuracy. Useful options (`python src/main.py -h` lists them
 | `--capture-activations` | record the activations: residual stream, MLP neurons, heads, embeddings. **Without this flag only the answer itself is saved, so pass it for any real analysis (`lasso.py` needs it).** |
 | `--capture-logits` | also save the logits that predict each answer token and the `<eos>` after it (they are big, and can be rebuilt from the last layer's residual stream) |
 | `--max-new-tokens` | how many tokens to generate per prompt (default: the longest answer plus one for `<eos>`) |
-| `--intervention FILE` | run an ablation sweep from a `lasso_shortlist.json`, or `all` for every neuron and head (step 7) |
+| `--intervention FILE` | run an ablation sweep from a `lasso_shortlist.json` or a file of [named groups](#ablating-a-position-or-a-group), or `all` for every neuron and head (step 7) |
+| `--ablation-position` | with `--intervention`: omit for all positions, use `last_prompt_token` for the final input token, or pass a key from `find_positions_of_interest()` |
 | `--ablation-type` | how the sweep switches a component off: `zero` (default) or `mean` |
 | `--batch-size` | prompts per forward pass in the teacher-forced sweep (default 256) |
 
@@ -57,7 +58,13 @@ logistic regression that tries to predict a target (by default, the next answer 
 writes) from the activations, trained on 80% of the prompts and scored on the other 20%. The
 neurons/heads a probe relies on form the shortlist, written to `lasso_shortlist.json` with their
 **weights** and the probe's held-out accuracy; a probe that can't beat chance shortlists nothing.
-(See the `lasso.py` module docstring for the exact JSON layout.)
+(See the `lasso.py` module docstring for the exact JSON layout.) It also prints a table of the fits.
+
+`lasso.py --group-by FIELD` keeps all examples with the same metadata value together in
+both the train/test split and the inner three-fold model selection. Provide the field
+on each retained prompt. Grouping is optional. Small groups of observations can leave
+too few distinct groups or classes for a fit. The table reports the number of usable rows
+and marks skipped fits. Each head contributes one feature, its output vector's L2 norm.
 
 > [!NOTE]
 > A probe shows where information can be **read**, which is not the same as what the model **uses**;
@@ -110,7 +117,8 @@ If an ablation breaks only the `eos` row, the model still computes `12` but no l
 
 By default a component is switched off by setting it to 0. In a tiny model that is often a value
 the component never takes, so removing almost anything can look harmful. `--ablation-type mean` sets
-it to its *average* value instead (over every token of every prompt and its answer), which removes
+it to its *average* value instead (over every token of every prompt and its answer; with
+`--ablation-position`, [at that position](#ablating-a-position-or-a-group)), which removes
 only what the component says about *this* prompt: a gentler, often more telling test. Running both
 and comparing is a good habit; [concepts](concepts.md#zero-vs-mean-ablation) explains why.
 
@@ -165,6 +173,101 @@ uv run python src/analysis/plot_circuits.py --dir <dir with your intervention .p
 Both plot scripts take `--metric` to choose which drop they show: `accuracy_drop` (the whole answer,
 the default), `mean_step_accuracy_drop` (averaged over the answer steps), or one step, e.g.
 `step:step0` (the answer's first token) or `step:eos` (whether the model still stops).
+
+## Ablating a position or a group
+
+Omit `--ablation-position` to intervene at every position. To intervene only at the final
+input token, add `--ablation-position last_prompt_token` to a sweep. This built-in name
+works immediately. For the character-tokenized question `7+5=`, it selects the `=`
+where the model predicts the first answer digit.
+
+To target a task-specific position:
+
+1. Edit `find_positions_of_interest(model, prompt, metadata)` in `src/inference.py`.
+   Find the token in `model.to_str_tokens(prompt)` and return its zero-based index under
+   a name of your choice. The commented addition example defines `operator` and `eq_sign`
+   for the final question after any few-shot demonstrations.
+2. Pass that exact key, for example
+   `uv run python src/main.py -m saved_models --intervention all --ablation-position operator`.
+   For `7+5=` with no BOS or demonstrations, the function returns `{"operator": 1, "eq_sign": 3}`.
+   Compute the indices for each tokenized prompt so BOS and variable-length prefixes are included.
+3. Check the printed coverage. Omit the key or return `None` on prompts that lack the site.
+   The baseline and ablations use the same eligible prompts. The sweep raises an error if
+   none qualify or a returned index falls outside its prompt.
+
+In mean mode the replacement is the component's mean at that same position, over the eligible
+teacher-forced sequences: its typical output at, say, the `=`, rather than its average over every
+token, which would also move it to the typical level of other positions. Later answer steps are
+scored with their correct prefixes.
+
+A sweep specification can include named groups in addition to the usual shortlist
+`layers`. A groups-only JSON file is also sufficient:
+
+```json
+{
+  "groups": {
+    "operand_heads": [
+      {"layer": 0, "type": "head", "index": 1},
+      {"layer": 1, "type": "head", "index": 0}
+    ]
+  }
+}
+```
+
+Use `--intervention groups.json`. Indices are zero-based within the layer and type
+(`head` or `mlp`). Each member is tested individually once and each group is also
+tested jointly, using the same baseline. The optional position applies to every member.
+
+## Patching between prompts
+
+Implement `PromptDataset.generate_pairs(num_pairs)` in `src/utils/dataset.py` to return
+the donor and recipient prompts for your research question. Each pair has the form:
+
+```python
+{
+    "donor": {"prompt": donor_prompt, "metadata": {"answer": donor_answer}},
+    "recipient": {"prompt": recipient_prompt, "metadata": {"answer": recipient_answer}},
+    "expected_answer": predicted_counterfactual_answer,
+}
+```
+
+The three answer strings are optional. Supply the expected counterfactual to score your
+hypothesis by exact tokens plus EOS. For a self-patch control, use the same prompt and
+position on both sides and give its original answer as the expected counterfactual.
+
+```bash
+uv run python src/patch.py -m saved_models --site head --layer 0 --index 1 \
+  --num-pairs 100 --donor-position last_prompt_token --recipient-position last_prompt_token \
+  --max-new-tokens 4 --output patches.pt
+```
+
+Select `head` for a head's output before its output projection, `mlp` for a post-activation
+neuron, or `residual` for the whole post-block residual stream (omit `--index` for residual).
+Positions are resolved independently on the two prompts. Both must exist. The patch stays
+at the original recipient position throughout greedy decoding. Set the generation limit
+high enough for each predicted answer and its EOS. The per-step logits follow each run's
+own generated prefix, so comparisons across branches must account for any earlier divergence.
+
+When it finishes, `patch.py` prints how many donor, recipient and patched predictions were
+correct (the patched one against `expected_answer`) and on how many pairs the patch changed
+the recipient's output. Every prediction is saved to the `.pt` file ([outputs](outputs.md#paired-patch-results)).
+
+## Single-run terminal metrics
+
+`plot_ablations.py` prints baseline and ablated percentages, the drop in percentage points,
+and counts of answers that changed in each direction. Use `--metric step:eos` or another
+saved step to inspect only prompts that have that step. The mean-step metric averages
+step accuracies equally and has no single binary flip count. To break down the table by
+a field from your own prompt metadata, add `--group-by FIELD`. The N column gives each
+subset's denominator (the number of prompts for the mean-step metric). Figures continue
+to use the whole setting. Older aggregate-only files show the metrics available in the file.
+
+The summary above the table counts individual components by their effect on whole-answer
+accuracy over the full sweep. Joint groups aren't counted in it; they appear in the table as
+`group <name>` rows. Pass `--sort-by drop` to sort all table rows by the selected metric
+(largest drop first, tied rows in saved order). Add `--show-steps` to see how many predictions changed from correct to incorrect
+at each teacher-forced step, divided by the number of eligible prompts in that subset.
+A prompt can lose more than one step.
 
 What to make of these figures, and what to do next, is the subject of
 [after the sweep](after-the-sweep.md).
