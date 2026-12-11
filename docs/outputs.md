@@ -88,7 +88,7 @@ print(neurons.shape)  # e.g. torch.Size([3072]) for GPT-2
 
 ## What an ablation sweep saves
 
-An **intervention** run ([step 7](analysing-a-model.md#7-ablate-them-optional)) saves a slightly
+An **intervention** run ([step 7](analysing-a-model.md#7-ablate-them)) saves a slightly
 different layout, `{"baseline": [rows], "baseline_accuracy": float, "ablations": [{"layer_idx",
 "feature_idx", "type", "local_idx", "accuracy", "accuracy_drop", ...}, ...], "metadata": {...}}`,
 where each ablation records only its accuracy and its drop versus baseline (the heavy per-ablation
@@ -98,8 +98,8 @@ answer steps were right, so you can later split the drops by any property of the
 vs no carry) without re-running anything. The file also keeps `baseline_step_accuracy` and
 `baseline_correct`, and in `metadata` the `step_names`, the `ablation_type` and
 `tf_generation_mismatches` (how many baseline prompts teacher forcing and generation disagreed on;
-it should be 0). `src/analysis/plot_ablations.py` reads these files and turns the drops into heatmaps
-and cross-run scatter plots.
+it should be 0). `src/analysis/plot_ablations.py` reads these files and turns the drops into heatmaps,
+cross-run scatter plots and a terminal table.
 
 ### Splitting a drop by any property of the prompts
 
@@ -129,4 +129,22 @@ for name, subset in [("carry", carry), ("no carry", ~carry)]:
 ```
 
 On the model saved in the quickstart notebook, this prints that head `L0A1` is needed for both (a drop of 1.00 with carry,
-0.87 without): it isn't specific to carrying.
+0.88 without): it isn't specific to carrying.
+
+### Position-specific and joint interventions
+
+For a position-specific sweep, `metadata["positions"]` contains the resolved token index for each
+saved baseline row. `ablation_position` is the selector, and `num_prompts` is the number of prompts
+that have that position. The ablation matrices use the same row order as the baseline. Named groups
+are recorded under `joint_ablations` with `group`, `members`, and the same accuracy statistics and
+per-step correctness matrix as an individual ablation. Their individual members appear in the usual
+`ablations` list.
+
+### Paired patch results
+
+`src/patch.py` saves `metadata` and a `patches` list in pair order. Each row includes the
+original pair, its resolved donor and recipient indices, and three predictions under
+`donor`, `recipient`, and `patched`. Each prediction records generated token IDs, decoded
+text, a CPU logits tensor of shape `[generated steps, vocabulary]`, the expected answer,
+and exact correctness (or `None` if the answer was omitted). For a self-pair at the same
+position, compare `recipient["logits"]` and `patched["logits"]` with `torch.testing.assert_close`.
