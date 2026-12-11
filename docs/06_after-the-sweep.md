@@ -44,15 +44,21 @@ can differ.
   `metadata["tf_generation_mismatches"]`. Anything above 0 means the sweep's scores don't match what
   the model actually generates (often `--max-new-tokens` is too small).
 - **The result holds under both ablation types.** Run the sweep with `--ablation-type zero` and with
-  `mean`. A component that matters only under zero ablation may just be reacting to an unusual value
-  ([zero vs mean ablation](01_concepts.md#zero-vs-mean-ablation)).
+  `mean`. A component that matters only under zero ablation may just be reacting to an unusual value,
+  and one that matters only under mean ablation may be reacting to an average taken over other
+  positions ([zero vs mean ablation](01_concepts.md#zero-vs-mean-ablation)). A position-specific sweep
+  (`--ablation-position`) tells the two apart.
 - **The result holds on other prompts.** Re-run with a different `--seed`, or with prompts from your
   validation split, and check the same components come out on top.
 
 ## Finding out how a component works
 
 Four standard techniques, from the cheapest to the most direct. Each is a starting point; the
-[reading list](07_reading.md) has the papers that develop them.
+[reading list](07_reading.md) has the papers that develop them. The snippets below show how each one
+works; for everyday use, each also has a script that works for any task: `src/analysis/attention.py`,
+`src/analysis/logit_attribution.py`, `src/patch.py` and `src/analysis/neuron.py`. Step 12 of the
+quickstart notebook runs the three analysis scripts on its model, and step 11 runs patching over 100
+prompt pairs with `src/patch.py`.
 
 ### 1. Attention patterns: what does a head look at?
 
@@ -66,7 +72,7 @@ sys.path.insert(0, "src")
 from model import load_model
 
 model = load_model("saved_models")
-prompt = "3+4=7\n1+8=9\n6+2=8\n5+0=5\n7+5="
+prompt = "47+85="
 _, cache = model.run_with_cache(model.to_tokens(prompt))
 tokens = model.to_str_tokens(prompt)
 
@@ -77,8 +83,17 @@ for position in weights.argsort(descending=True)[:3].tolist():
     print(f"  {tokens[position]!r} at position {position}: {weights[position]:.2f}")
 ```
 
-On the quickstart's model, head `L0A1` (the most important component) puts most of its attention on
-the question's `7`, `5` and `+`: it gathers the operands at the position that has to produce the sum.
+On the quickstart's model, head `L0A1` (the head that matters most at the `=`) looks at the two ones
+digits, the `7` of 47 (0.44) and the `5` of 85 (0.43): it moves them to the `=`, where the model writes
+the ones digit of the sum first. Run it on `"47+85=2"` instead and the last position, which writes the
+tens digit, looks at the tens digits, the `8` (0.33) and the `4` (0.25).
+
+The script does the same for any head and prompt, printing the most-attended positions for the
+positions you name and saving the heatmap:
+
+```bash
+uv run python src/analysis/attention.py -m saved_models --prompt "47+85=2" --layer 0 --head 1 --queries -2 -1
+```
 
 ### 2. Direct logit attribution: what does a component push the output towards?
 
@@ -93,9 +108,9 @@ sys.path.insert(0, "src")
 from model import load_model
 
 model = load_model("saved_models")
-prompt = "3+4=7\n1+8=9\n6+2=8\n5+0=5\n7+5="
+prompt = "47+85="
 _, cache = model.run_with_cache(model.to_tokens(prompt))
-answer = model.tokenizer("1", add_special_tokens=False)["input_ids"][0]  # first token of "12"
+answer = model.tokenizer("2", add_special_tokens=False)["input_ids"][0]  # first token of "231" (132, ones digit first)
 
 # The final layer norm centres the residual stream, divides by its scale and multiplies by a weight;
 # with the scale frozen at its value in this run, that is linear, so each head's share adds up.
@@ -108,11 +123,19 @@ for layer in range(model.cfg.n_layers):
         print(f"  L{layer}A{head}: {effect.item():+.2f}")
 ```
 
-Here `L0A1` comes out at about −0.6: its *direct* effect on the answer is small and even negative,
-although removing it destroys the answer. That's the lesson of this technique: a component can matter
+Here no head writes much: `L0A1` +0.33 and `L1A1` −0.70, although removing either destroys the answer
+(layer 1's MLP writes most of the logit). That's the lesson of this technique: a component can matter
 **indirectly**, by writing information that later components read, and direct attribution only sees
 the last step. (The same sum over every component, plus the biases, gives back the model's exact
 logit.)
+
+The script averages every head's and every MLP layer's share over the prompts of any file `main.py`
+saved, for any answer token (`--step 1` for the second, the answer's length for the `<eos>`), and
+draws them as bars:
+
+```bash
+uv run python src/analysis/logit_attribution.py -m saved_models captures/run.pt --step 0
+```
 
 ### 3. Activation patching: does this component carry the information?
 
@@ -127,28 +150,30 @@ sys.path.insert(0, "src")
 from model import load_model
 
 model = load_model("saved_models")
-shots = "3+4=7\n1+8=9\n6+2=8\n5+0=5\n"
-clean, corrupted = model.to_tokens(shots + "7+5="), model.to_tokens(shots + "7+1=")  # answers 12 and 8
+clean, corrupted = model.to_tokens("47+85="), model.to_tokens("47+21=")  # answers "231" and "86"
 _, clean_cache = model.run_with_cache(clean)
 
-layer, head = 0, 1
+layer, heads = 0, [0, 1]
 name = f"blocks.{layer}.attn.hook_z"
 
 
 def patch(z, hook):
-    z[:, -1, head] = clean_cache[name][:, -1, head]  # this head's output, taken from the clean run
+    z[:, -1, heads] = clean_cache[name][:, -1, heads]  # these heads' outputs, taken from the clean run
     return z
 
 
 with model.hooks(fwd_hooks=[(name, patch)]):
     logits = model(corrupted)
 print("corrupted run predicts:", repr(model.to_string(model(corrupted)[0, -1].argmax())))
-print("with the head patched: ", repr(model.to_string(logits[0, -1].argmax())))
+print("with the heads patched:", repr(model.to_string(logits[0, -1].argmax())))
 ```
 
-The corrupted prompt `7+1=` predicts `'8'`; with just `L0A1`'s output at the last position patched in
-from `7+5=`, it predicts `'1'`, the first digit of `12`. This one head carries the operand information
-the rest of the model computes the sum from. Patching is the standard way to go from "this matters" to
+The corrupted prompt `47+21=` predicts `'8'`; with the outputs of both layer-0 heads at the last
+position patched in from `47+85=`, it predicts `'2'`, the ones digit of `132`. Patch only `L0A1`
+(`heads = [1]`) and it predicts `'1'`, neither answer; patch only `L0A0` and nothing changes. Over a
+few hundred random pairs, the two heads together move the clean prompt's ones digit every time, `L0A1`
+alone 61% of the time and `L0A0` alone almost never: the two carry the ones digits between them,
+`L0A1` the larger share, and the rest of the model computes the sum from them. Patching is the standard way to go from "this matters" to
 "this is where the information flows"; the activation-patching papers in the
 [reading list](07_reading.md#methods-for-causal-analysis) cover how to choose prompts and metrics.
 To run the same patch over many prompt pairs and save every prediction, use `src/patch.py`
@@ -165,24 +190,38 @@ from collections import defaultdict
 import torch
 
 data = torch.load("captures/run.pt", weights_only=False)  # a capture from main.py --capture-activations
-layer, neuron = 1, 140
-by_answer = defaultdict(list)
+layer, neuron = 1, 13
+by_tens = defaultdict(list)
 for row in data["baseline"]:
     activations = row["result"]["activations"].get("answer_0")  # the answer's first token
     if activations is not None:
-        by_answer[row["metadata"]["answer"]].append(activations[layer]["mlp"][neuron].item())
-for answer in sorted(by_answer, key=int):
-    values = by_answer[answer]
-    print(f"  answer {answer:>2}: mean activation {sum(values) / len(values):+.2f} ({len(values)} prompts)")
+        tens = (row["metadata"]["a"] + row["metadata"]["b"]) // 10 % 10  # the sum's tens digit
+        by_tens[tens].append(activations[layer]["mlp"][neuron].item())
+for tens in sorted(by_tens):
+    values = by_tens[tens]
+    print(f"  tens digit {tens}: mean activation {sum(values) / len(values):+.2f} ({len(values)} prompts)")
 ```
 
-On the quickstart's model, neuron 140 in layer 1 (one of the mean sweep's top components) is clearly
-active (between about +1.9 and +4.1) whenever the sum is below 10, and about 0 for almost every sum of 10 or
-more (only the two prompts summing to 18 reach +0.9): it
-behaves like a "the answer has one digit" detector. Group by whatever your task's ground truth
-offers (operands, categories, answer length) to find such patterns. Keep in mind that a neuron can
+On the quickstart's model, neuron 13 in layer 1 (the zero sweep's top neuron) is active at the
+answer's first token, where the tens digit is written next, when that digit is 9 (+1.06 on average)
+or 0 (+0.68, all of it from sums of 100 to 109), and near 0 for 1 to 7: it marks sums around 100,
+where the tens digit turns from 9 to 0.
+Group by whatever your task's ground truth offers (operands, categories, answer length) to find such
+patterns. Keep in mind that a neuron can
 mix several features ([superposition](01_concepts.md#concepts-youll-need)), so a clean pattern like this
 one is a lucky find, not a guarantee.
+
+The script shows a neuron two ways: its average activation at every position of the prompt and answer
+(counted from the end of the prompt), and its activation at a captured position against any metadata
+key (`--by`; numbers are grouped into ranges, `--bin-width` sets their width, and `--color-by` colours
+the points by a second key):
+
+```bash
+uv run python src/analysis/neuron.py -m saved_models captures/run.pt --layer 1 --neuron 13 --by sum --color-by carry
+```
+
+The first view is also a check on mean ablation: a neuron that is silent where the answer is worked
+out, but active elsewhere, gets its average added there when mean-ablated.
 
 ## Putting it together
 
