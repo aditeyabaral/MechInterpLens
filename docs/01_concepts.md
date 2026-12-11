@@ -181,11 +181,17 @@ current prompt. The question is *what* to replace it with, and the choice change
 - **Mean ablation** (`--ablation-type mean`) sets the output to its *average* over every token of
   every prompt and its answer. The later layers still get a typical value, so what disappears is only
   what the component says about *this particular* prompt. A drop under mean ablation is the cleaner
-  evidence that the model uses the component's prompt-specific information.
+  evidence that the model uses the component's prompt-specific information. One catch: the average
+  is over *every* position, so where the component is normally silent, mean ablation switches it
+  partly on and can *add* a misleading signal. Ablating at one position (`--ablation-position`) uses
+  the component's average at that position instead, which avoids this.
 
 In practice, run both. Components that matter under both are the safest bets. A component that
 matters only under zero ablation is a warning sign: its "importance" may just be the shock of an
-unusual value. Neither method tells you *what* the component computes; for that, see
+unusual value. One that matters only, or far more, under mean ablation deserves the same
+suspicion; the [quickstart notebook](../examples/quickstart.ipynb) has an example, a neuron that fires
+on other tokens but is silent where the answer's digits are worked out, and breaks them when mean
+ablation puts its average there. Neither method tells you *what* the component computes; for that, see
 [after the sweep](06_after-the-sweep.md). The activation-patching papers in the
 [reading list](07_reading.md#methods-for-causal-analysis) discuss these choices in depth.
 
