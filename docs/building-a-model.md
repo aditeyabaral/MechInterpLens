@@ -6,9 +6,9 @@ model, see [analysing a pretrained model](customising.md#analysing-a-pretrained-
 
 > [!NOTE]
 > **Local by default.** `--hub-name` is optional for `train_tokenizer.py`, `create_dataset.py`, and
-> `train_model.py`: the output is always saved locally (`./artifacts/tokenizer`,
-> `./artifacts/dataset`, `--output-dir` for the model, default `./saved_models`) with no Hugging
-> Face login needed. Pass `--hub-name <user>/...` to also push it to the Hub (log in once with
+> `train_model.py`: the output is always saved locally (by default to `./artifacts/tokenizer`,
+> `./artifacts/dataset` and `./saved_models`; each script's `--output-dir` changes it) with no
+> Hugging Face login needed. Pass `--hub-name <user>/...` to also push it to the Hub (log in once with
 > `uv run hf auth login`), and point `--model-path` (step 5) at whichever location you want to use.
 
 ## 1. Build a tokenizer
@@ -40,9 +40,9 @@ task, e.g. the same two operands).
 uv run python src/train/create_dataset.py --hub-name <user>/my-dataset
 ```
 
-The dataset is always saved to `./artifacts/dataset`; `--hub-name` also pushes it. For big datasets,
-build the splits with `Dataset.from_generator` as the example does: the rows go to disk as they are
-generated instead of filling your memory.
+The dataset is always saved locally (`--output-dir`, default `./artifacts/dataset`); `--hub-name` also
+pushes it. For big datasets, build the splits with `Dataset.from_generator` as the example does: the
+rows go to disk as they are generated instead of filling your memory.
 
 ## 3. Train the toy model
 
