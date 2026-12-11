@@ -147,9 +147,9 @@ def assign_condition(row: dict[str, Any], metadata: dict[str, Any]) -> str | Non
     #     row["result"]["completion"]      -> the full generated text
     # ----------------------------------------------------------------------------------- #
     #
-    # Example: compare prompts whose generated answer is a single digit vs anything else:
+    # Example: compare prompts whose generated answer has three digits vs anything else:
     #     ans = (row["result"]["answer"]["token"] or "").strip()
-    #     return "single_digit" if ans.isdigit() and len(ans) == 1 else "other"
+    #     return "three_digits" if ans.isdigit() and len(ans) == 3 else "other"
     #
     return "all"
 
@@ -180,11 +180,11 @@ def build_target(row: dict[str, Any], metadata: dict[str, Any], position: str) -
     # truth, e.g. the operands), row["result"]["answer"]["token"] / ["token_id"].
     # ----------------------------------------------------------------------------------- #
     #
-    # Example (single-digit addition, prompts like "...\n7+5="): does the representation at the
-    # "+" (find_positions_of_interest's "operator") already know whether the sum carries?
+    # Example (two-digit addition, prompts like "47+85="): does the representation at the
+    # "+" (find_positions_of_interest's "operator") already know whether the ones digits carry?
     #     if position != "operator":
     #         return None
-    #     return int(int(row["metadata"]["answer"]) >= 10)
+    #     return int(row["metadata"]["carry"])
     #
     token_ids = row["result"]["answer"]["token_id"]
     if token_ids is None:
