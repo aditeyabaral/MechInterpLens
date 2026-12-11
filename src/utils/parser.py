@@ -114,11 +114,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     # TODO: add task-specific arguments for your study here.
     # ----------------------------------------------------------------------- #
     #
-    # Example (a single-digit addition task, e.g. prompts like "7+5="):
+    # Example (a two-digit addition task, e.g. prompts like "47+85="):
     #
-    #     parser.add_argument("--few-shot-examples", "-fs", type=int, default=4,
-    #                         help="Number of solved examples to show before the question.")
-    #     parser.add_argument("--max-digits", "-md", type=int, default=1,
+    #     parser.add_argument("--max-digits", "-md", type=int, default=2,
     #                         help="Maximum number of digits per operand.")
     #
     # You would then forward these from src/main.py into PromptDataset.generate_prompts.
