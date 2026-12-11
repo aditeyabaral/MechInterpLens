@@ -13,17 +13,21 @@ deviation over the prompts and draws them as bars.
 A large share means the component writes the answer itself. A component whose ablation breaks the
 answer but whose share is near 0 matters INDIRECTLY: it writes something that later components read.
 The prompts and answers come from the "baseline" rows of any file main.py saves (a capture or a
-sweep), so every prompt needs an "answer" in its metadata. See docs/06_after-the-sweep.md (direct logit
-attribution).
+sweep), so every prompt needs an "answer" in its metadata. The final norm is taken to be a LayerNorm, as
+in GPT-2 and every model src/train/ builds (an RMSNorm does not centre). See docs/06_after-the-sweep.md
+(direct logit attribution).
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+import matplotlib
 import torch
 from rich.table import Table
+
+matplotlib.use("Agg")  # headless backend: render to a file without a display server
+import matplotlib.pyplot as plt  # noqa: E402
 
 # This script lives in src/analysis/; put src/ on the import path so model.py and utils.* resolve when run from
 # the repo root.
@@ -47,6 +51,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--output", "-o", default="plots", help="Directory to write the figure into.")
     args = parser.parse_args()
+    if args.step < 0:
+        parser.error("--step must be 0 or more")
 
     torch.set_grad_enabled(False)
     model = load_model(args.model_path)
@@ -58,6 +64,8 @@ if __name__ == "__main__":
 
     effects = []
     for row in torch.load(args.path, map_location="cpu", weights_only=False)["baseline"]:
+        if "answer" not in row["metadata"]:
+            raise SystemExit("Every prompt's metadata needs an 'answer' (see PromptDataset.generate_prompts)")
         # The answer as training tokenized it, then <eos> (as build_teacher_forced_batches in src/inference.py).
         targets = model.tokenizer(row["metadata"]["answer"], add_special_tokens=False)["input_ids"]
         targets.append(model.tokenizer.eos_token_id)
