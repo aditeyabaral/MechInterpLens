@@ -8,7 +8,7 @@ component's activation at the donor position (--donor-position) replaces its act
 position (--recipient-position), and the recipient is answered greedily with that patch in place. The
 donor and recipient are also answered unpatched, so each saved row compares three predictions. Positions
 are "last_prompt_token" or a name returned by find_positions_of_interest (src/inference.py). See
-docs/analysing-a-model.md (Patching between prompts) and docs/outputs.md for the saved format.
+docs/03_analysing-a-model.md (Patching between prompts) and docs/04_outputs.md for the saved format.
 """
 
 import argparse
