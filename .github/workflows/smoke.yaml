@@ -1,6 +1,6 @@
 name: Smoke Test
 
-# Fills in the template's example task (single-digit addition) and runs the whole workflow on CPU with
+# Fills in the template's example task (two-digit addition) and runs the whole workflow on CPU with
 # a tiny model, so a change or a dependency update that breaks any step fails here.
 
 on:
@@ -55,3 +55,7 @@ jobs:
           uv run --frozen python src/analysis/split_half.py sweeps/mean.pt
           uv run --frozen python src/analysis/plot_ablations.py --dir sweeps --output plots
           uv run --frozen python src/analysis/plot_circuits.py --dir sweeps --output plots
+          uv run --frozen python src/analysis/attention.py -m saved_models --prompt "47+85=" --layer 0 --head 0
+          uv run --frozen python src/analysis/logit_attribution.py -m saved_models captures/run.pt
+          uv run --frozen python src/analysis/neuron.py -m saved_models captures/run.pt --layer 0 --neuron 0 --by sum \
+            --color-by carry
