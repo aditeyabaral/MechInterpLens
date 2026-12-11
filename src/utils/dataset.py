@@ -4,7 +4,7 @@ A "prompt" is just the input string you feed the model. The model reads it, gene
 continuation, and we capture its internal activations while it does so. So your prompts ARE
 your experiment: they decide what behaviour you get to study. This file is where you define them.
 
-You implement `PromptDataset.generate_prompts`. A small self-contained example (single-digit
+You implement `PromptDataset.generate_prompts`. A small self-contained example (two-digit
 addition) is shown in comments -- uncomment it to see the pipeline run, then replace it with
 prompts for your own task.
 """
@@ -46,7 +46,8 @@ class PromptDataset:
         #
         # WHAT a prompt should be:
         #   The model continues whatever you give it, so end the prompt right where you want the
-        #   answer to begin. For arithmetic you'd end with "7+5=" so the model produces "12".
+        #   answer to begin. For arithmetic you'd end with "47+85=" so the model produces the sum
+        #   (the example below writes it ones digit first: "231").
         #   Whatever the model then generates is parsed by find_answer_span in src/inference.py.
         #
         # WHAT metadata is for:
@@ -56,13 +57,14 @@ class PromptDataset:
         #   (the correct answer as text): baseline accuracy and the ablation sweep are
         #   scored against it, and the sweep needs it on every prompt. Everything else is yours.
         #
-        # FEW-SHOT prompting (used in the example below):
-        #   Small models follow patterns better when you first show a few solved examples
-        #   ("shots") in the same prompt, separated by newlines, before the real question. The
-        #   model infers the rule from the examples. This is optional but common for tiny models.
+        # FEW-SHOT prompting (optional):
+        #   You can show a few solved examples ("shots") before the real question, separated by
+        #   newlines, so the model can infer the rule from them. A model trained from scratch on one
+        #   task (like the example below) gains nothing from them, and they add tokens to analyse;
+        #   they help when one model is asked to do several tasks.
         #
         # TIPS:
-        #   - Keep answers short (ideally one or two tokens) so the analysis is clean.
+        #   - Keep answers short (a few tokens at most) so the analysis is clean.
         #   - Use a fixed random seed (main.py already seeds RNGs) so runs are reproducible.
         #   - For a model you trained yourself, prefer questions it never trained on: a model is
         #     easiest to study on questions it has learned to GENERALISE to, not ones it may have
@@ -73,20 +75,17 @@ class PromptDataset:
         #     then pass them through from src/main.py.
         # ----------------------------------------------------------------------------------- #
         #
-        # Example (single-digit addition, 4-shot) -- uncomment to run the pipeline, then replace:
+        # Example (two-digit addition, operands zero-padded, answer ones digit first, as in
+        # src/train/create_dataset.py's example) -- uncomment to run the pipeline, then replace:
         #
         #     import random
         #     instance = cls()
         #     for _ in range(num_prompts):
-        #         shots = []                                    # the solved examples shown first
-        #         for _ in range(4):
-        #             a, b = random.randint(0, 9), random.randint(0, 9)
-        #             shots.append(f"{a}+{b}={a + b}")          # e.g. "7+5=12"
-        #         a, b = random.randint(0, 9), random.randint(0, 9)
+        #         a, b = random.randint(0, 99), random.randint(0, 99)
         #         instance.prompts.append(
         #             {
-        #                 "prompt": "\n".join(shots) + f"\n{a}+{b}=",  # ends at "=", answer to come
-        #                 "metadata": {"a": a, "b": b, "answer": str(a + b)},
+        #                 "prompt": f"{a:02}+{b:02}=",          # e.g. "07+85=", answer to come
+        #                 "metadata": {"a": a, "b": b, "answer": str(a + b)[::-1], "carry": a % 10 + b % 10 >= 10},
         #             }
         #         )
         #     return instance
@@ -114,8 +113,9 @@ class PromptDataset:
         #
         # The DONOR supplies the activation. The RECIPIENT is the prompt the model answers
         # with that activation inserted. Write both prompts in the format your model saw in
-        # training, ending where generation should begin. For a controlled contrast, reuse
-        # the same few-shot examples in the same order and vary the input you want to study.
+        # training, ending where generation should begin. For a controlled contrast, keep
+        # everything else the same (including any few-shot examples) and vary the input you want
+        # to study.
         #
         # Each side's metadata["answer"] scores its ordinary prediction. The pair's
         # expected_answer scores the patched recipient. Supply these as strings, e.g. "12".
@@ -131,37 +131,33 @@ class PromptDataset:
         # and patched predictions should agree, including their logits up to numerical precision.
         # ----------------------------------------------------------------------------------- #
         #
-        # Example (paired single-digit addition, 4-shot) -- uncomment to try:
+        # Example (paired two-digit addition, as in generate_prompts) -- uncomment to try:
         #
         #     import random
         #
         #     pairs = []
         #     for _ in range(num_pairs):
-        #         shots = []                                    # the same solved examples on both sides
-        #         for _ in range(4):
-        #             a, b = random.randint(0, 9), random.randint(0, 9)
-        #             shots.append(f"{a}+{b}={a + b}")
-        #         context = "\n".join(shots) + "\n"
-        #         a = random.randint(0, 9)                      # the first operand, shared
-        #         donor_b, recipient_b = random.sample(range(10), 2)  # two different second operands
+        #         a = random.randint(0, 99)                     # the first operand, shared
+        #         donor_b, recipient_b = random.sample(range(100), 2)  # two different second operands
         #         pairs.append({
         #             "donor": {
-        #                 "prompt": context + f"{a}+{donor_b}=",
-        #                 "metadata": {"a": a, "b": donor_b, "answer": str(a + donor_b)},
+        #                 "prompt": f"{a:02}+{donor_b:02}=",
+        #                 "metadata": {"a": a, "b": donor_b, "answer": str(a + donor_b)[::-1]},
         #             },
         #             "recipient": {
-        #                 "prompt": context + f"{a}+{recipient_b}=",
-        #                 "metadata": {"a": a, "b": recipient_b, "answer": str(a + recipient_b)},
+        #                 "prompt": f"{a:02}+{recipient_b:02}=",
+        #                 "metadata": {"a": a, "b": recipient_b, "answer": str(a + recipient_b)[::-1]},
         #             },
-        #             "expected_answer": str(a + donor_b),
+        #             "expected_answer": str(a + donor_b)[::-1],
         #         })
         #     return pairs
         #
-        # For donor "7+5=" and recipient "7+1=", the ordinary answers are "12" and "8".
-        # If the patch transfers the second operand, the recipient should now produce "12".
-        # Copying the donor's whole answer makes the same prediction on this pair. To tell
-        # those hypotheses apart, try donating from "7+5=" to "3+2=": transferring just the
-        # second operand predicts "8", whereas transferring the donor answer predicts "12".
+        # For donor "47+85=" and recipient "47+21=", the ordinary answers are "231" and "86"
+        # (132 and 68, ones digit first). If the patch transfers the second operand, the recipient
+        # should now produce "231". Copying the donor's whole answer makes the same prediction on
+        # this pair. To tell those hypotheses apart, try donating from "47+85=" to "30+12=":
+        # transferring just the second operand predicts "511" (115), whereas transferring the
+        # donor answer predicts "231".
         #
         # ----------------------------------------------------------------------------------- #
         raise NotImplementedError(
