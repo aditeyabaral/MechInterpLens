@@ -2,7 +2,7 @@
 
 The ablation sweep tells you **which** components your model needs. This page helps you read those
 results critically, then suggests where to look to find out **how** those components do their job,
-which is the research the template leaves to you ([concepts](concepts.md#what-this-template-does-and-doesnt-do)).
+which is the research the template leaves to you ([concepts](01_concepts.md#what-this-template-does-and-doesnt-do)).
 
 The snippets below are runnable from the repository root after the
 [quickstart notebook](../examples/quickstart.ipynb) (they use its `saved_models/` and
@@ -17,7 +17,7 @@ can differ.
 
 ## Reading the results
 
-- **The heatmaps** ([plotting the drops](analysing-a-model.md#plotting-the-drops)). Each cell is one
+- **The heatmaps** ([plotting the drops](03_analysing-a-model.md#plotting-the-drops)). Each cell is one
   component's accuracy drop. Expect most cells to be near 0 and a handful to stand out: the model
   relies on a few components, and those are your circuit candidates. Red means removing the
   component hurt; blue would mean removing it *helped*, which is rare and worth a closer look.
@@ -45,14 +45,14 @@ can differ.
   the model actually generates (often `--max-new-tokens` is too small).
 - **The result holds under both ablation types.** Run the sweep with `--ablation-type zero` and with
   `mean`. A component that matters only under zero ablation may just be reacting to an unusual value
-  ([zero vs mean ablation](concepts.md#zero-vs-mean-ablation)).
+  ([zero vs mean ablation](01_concepts.md#zero-vs-mean-ablation)).
 - **The result holds on other prompts.** Re-run with a different `--seed`, or with prompts from your
   validation split, and check the same components come out on top.
 
 ## Finding out how a component works
 
 Four standard techniques, from the cheapest to the most direct. Each is a starting point; the
-[reading list](reading.md) has the papers that develop them.
+[reading list](07_reading.md) has the papers that develop them.
 
 ### 1. Attention patterns: what does a head look at?
 
@@ -150,9 +150,9 @@ The corrupted prompt `7+1=` predicts `'8'`; with just `L0A1`'s output at the las
 from `7+5=`, it predicts `'1'`, the first digit of `12`. This one head carries the operand information
 the rest of the model computes the sum from. Patching is the standard way to go from "this matters" to
 "this is where the information flows"; the activation-patching papers in the
-[reading list](reading.md#methods-for-causal-analysis) cover how to choose prompts and metrics.
+[reading list](07_reading.md#methods-for-causal-analysis) cover how to choose prompts and metrics.
 To run the same patch over many prompt pairs and save every prediction, use `src/patch.py`
-(see [patching between prompts](analysing-a-model.md#patching-between-prompts)).
+(see [patching between prompts](03_analysing-a-model.md#patching-between-prompts)).
 
 ### 4. Inspecting a neuron: when does it fire?
 
@@ -181,7 +181,7 @@ active (between about +1.9 and +4.1) whenever the sum is below 10, and about 0 f
 more (only the two prompts summing to 18 reach +0.9): it
 behaves like a "the answer has one digit" detector. Group by whatever your task's ground truth
 offers (operands, categories, answer length) to find such patterns. Keep in mind that a neuron can
-mix several features ([superposition](concepts.md#concepts-youll-need)), so a clean pattern like this
+mix several features ([superposition](01_concepts.md#concepts-youll-need)), so a clean pattern like this
 one is a lucky find, not a guarantee.
 
 ## Putting it together

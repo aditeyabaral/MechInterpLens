@@ -1,8 +1,8 @@
 # Building a model (steps 1–3)
 
 Steps 1–3 build your toy model: a tokenizer, a dataset, and a small GPT-2 trained on it. Then
-[analysing a model](analysing-a-model.md) (steps 4–7) studies it. If you'd rather study an existing
-model, see [analysing a pretrained model](customising.md#analysing-a-pretrained-model).
+[analysing a model](03_analysing-a-model.md) (steps 4–7) studies it. If you'd rather study an existing
+model, see [analysing a pretrained model](05_customising.md#analysing-a-pretrained-model).
 
 > [!NOTE]
 > **Local by default.** `--hub-name` is optional for `train_tokenizer.py`, `create_dataset.py`, and

@@ -88,7 +88,7 @@ print(neurons.shape)  # e.g. torch.Size([3072]) for GPT-2
 
 ## What an ablation sweep saves
 
-An **intervention** run ([step 7](analysing-a-model.md#7-ablate-them)) saves a slightly
+An **intervention** run ([step 7](03_analysing-a-model.md#7-ablate-them)) saves a slightly
 different layout, `{"baseline": [rows], "baseline_accuracy": float, "ablations": [{"layer_idx",
 "feature_idx", "type", "local_idx", "accuracy", "accuracy_drop", ...}, ...], "metadata": {...}}`,
 where each ablation records only its accuracy and its drop versus baseline (the heavy per-ablation

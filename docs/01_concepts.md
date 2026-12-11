@@ -37,7 +37,7 @@ model in full. Two things make this tractable in a way the full-scale version is
 
 This "design a task → train a toy model → intervene on it" recipe is how some of the field's
 best-known results were found, e.g. induction heads (discovered in tiny attention-only
-transformers) and the grokking/modular-addition circuit (see the [reading list](reading.md)).
+transformers) and the grokking/modular-addition circuit (see the [reading list](07_reading.md)).
 This template packages exactly that recipe into a runnable pipeline:
 
 1. You choose a small, well-defined task (arithmetic, sorting, copying, parity, ...).
@@ -50,7 +50,7 @@ If zeroing out a particular neuron reliably breaks the behaviour, you have *caus
 neuron is part of the mechanism. The template takes you exactly this far: a ranked set of components
 that demonstrably matter, and by how much. Working out *what each one actually computes*, and how they
 combine into a "circuit," is the open-ended, task-specific part you do from there (there's no
-push-button method for it; that's the interesting research). [After the sweep](after-the-sweep.md)
+push-button method for it; that's the interesting research). [After the sweep](06_after-the-sweep.md)
 gives you a head start.
 
 ## What this template does and doesn't do
@@ -125,7 +125,7 @@ definitions, just enough to follow along:
 - **Grokking**: a striking training phenomenon where a small model first *memorises* its training
   data and then, often much later, *suddenly* starts to *generalise*. Watching the circuit form during
   grokking is a classic mechinterp experiment (see the
-  [note on grokking](building-a-model.md#3-train-the-toy-model)).
+  [note on grokking](02_building-a-model.md#3-train-the-toy-model)).
 
 - **Circuit**: the small set of components (and the connections between them) that together carry
   out one behaviour, e.g. "these two heads move the operands to the `=` sign, and this neuron decides
@@ -135,12 +135,12 @@ definitions, just enough to follow along:
 - **Teacher forcing**: feeding the model the *correct* answer as input and checking, at every
   position, whether its top prediction is the right next token. One forward pass scores a whole
   answer, which is how the ablation sweep stays fast (see
-  [how the sweep is scored](analysing-a-model.md#how-the-sweep-is-scored-teacher-forcing)).
+  [how the sweep is scored](03_analysing-a-model.md#how-the-sweep-is-scored-teacher-forcing)).
 
 - **Superposition**: a model can represent more features than it has neurons by spreading each
   feature over many neurons, and packing several features into each. A consequence: a neuron that
   matters doesn't always have one clean meaning (see *Toy Models of Superposition* in the
-  [reading list](reading.md)).
+  [reading list](07_reading.md)).
 
 ## The three components we capture, side by side
 
@@ -186,8 +186,8 @@ current prompt. The question is *what* to replace it with, and the choice change
 In practice, run both. Components that matter under both are the safest bets. A component that
 matters only under zero ablation is a warning sign: its "importance" may just be the shock of an
 unusual value. Neither method tells you *what* the component computes; for that, see
-[after the sweep](after-the-sweep.md). The activation-patching papers in the
-[reading list](reading.md#methods-for-causal-analysis) discuss these choices in depth.
+[after the sweep](06_after-the-sweep.md). The activation-patching papers in the
+[reading list](07_reading.md#methods-for-causal-analysis) discuss these choices in depth.
 
 ## Probes: where information can be read vs what the model uses
 
@@ -205,4 +205,4 @@ Two habits keep probes honest, and `lasso.py` follows both:
   well. `lasso.py` reports that baseline and shortlists nothing unless the probe clearly beats it.
 
 *Probing Classifiers: Promises, Shortcomings, and Advances* in the
-[reading list](reading.md#methods-for-causal-analysis) covers the pitfalls in more depth.
+[reading list](07_reading.md#methods-for-causal-analysis) covers the pitfalls in more depth.

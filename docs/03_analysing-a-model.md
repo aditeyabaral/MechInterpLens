@@ -2,7 +2,7 @@
 
 Steps 4–7 study your model: run it on prompts, record what happens inside, shortlist the components
 that look important, and switch them off to test whether the model needs them. The terms are defined
-in [concepts](concepts.md); what each run saves is described in [outputs](outputs.md).
+in [concepts](01_concepts.md); what each run saves is described in [outputs](04_outputs.md).
 
 ## 4. Define your probe prompts
 
@@ -68,7 +68,7 @@ and marks skipped fits. Each head contributes one feature, its output vector's L
 
 > [!NOTE]
 > A probe shows where information can be **read**, which is not the same as what the model **uses**;
-> that's what step 7 tests (see [probes](concepts.md#probes-where-information-can-be-read-vs-what-the-model-uses)).
+> that's what step 7 tests (see [probes](01_concepts.md#probes-where-information-can-be-read-vs-what-the-model-uses)).
 > For a small model you can skip this step and ablate everything (`--intervention all`).
 
 ## 7. Ablate them
@@ -120,7 +120,7 @@ the component never takes, so removing almost anything can look harmful. `--abla
 it to its *average* value instead (over every token of every prompt and its answer; with
 `--ablation-position`, [at that position](#ablating-a-position-or-a-group)), which removes
 only what the component says about *this* prompt: a gentler, often more telling test. Running both
-and comparing is a good habit; [concepts](concepts.md#zero-vs-mean-ablation) explains why.
+and comparing is a good habit; [concepts](01_concepts.md#zero-vs-mean-ablation) explains why.
 
 ### Did you use enough prompts?
 
@@ -250,7 +250,7 @@ own generated prefix, so comparisons across branches must account for any earlie
 
 When it finishes, `patch.py` prints how many donor, recipient and patched predictions were
 correct (the patched one against `expected_answer`) and on how many pairs the patch changed
-the recipient's output. Every prediction is saved to the `.pt` file ([outputs](outputs.md#paired-patch-results)).
+the recipient's output. Every prediction is saved to the `.pt` file ([outputs](04_outputs.md#paired-patch-results)).
 
 ## Single-run terminal metrics
 
@@ -270,4 +270,4 @@ at each teacher-forced step, divided by the number of eligible prompts in that s
 A prompt can lose more than one step.
 
 What to make of these figures, and what to do next, is the subject of
-[after the sweep](after-the-sweep.md).
+[after the sweep](06_after-the-sweep.md).
