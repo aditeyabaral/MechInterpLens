@@ -104,7 +104,7 @@ def find_positions_of_interest(
     # ----------------------------------------------------------------------------------- #
     # TODO (optional): compute the index for each named position on the current prompt.
     # For the addition example below, uncomment the block and pass --ablation-position operator
-    # to ablate at the final question's "+" (or use the key "eq_sign" to select its "=").
+    # to ablate at the question's "+" (or use the key "eq_sign" to select its "=").
     # ----------------------------------------------------------------------------------- #
     #
     # Example (a two-digit addition task with prompts like "47+85="), capturing the '+'
