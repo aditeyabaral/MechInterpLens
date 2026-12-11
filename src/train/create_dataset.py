@@ -25,7 +25,7 @@ Big datasets: build each split with `Dataset.from_generator(..., cache_dir=cache
 example does. The rows are then written to disk as they are generated, instead of being held in
 memory, under a temporary directory next to --output-dir (not /tmp, which is often small).
 
-A self-contained worked example (single-digit addition, 4-shot) is given in the
+A self-contained worked example (two-digit addition) is given in the
 commented `build_dataset` body below; delete it and write your own.
 """
 
@@ -53,7 +53,7 @@ def item_key(row: dict) -> object:
     # TODO (optional): return the item this row's question is built from.
     # ----------------------------------------------------------------------- #
     #
-    # Example (the single-digit addition task below, whose rows carry "a" and "b" columns):
+    # Example (the two-digit addition task below, whose rows carry "a" and "b" columns):
     #
     #     return (row["a"], row["b"])
     #
@@ -115,41 +115,37 @@ def build_dataset(train_size: int, val_size: int, seed: int, holdout: float, cac
     # TODO: implement dataset generation for your task.
     # ----------------------------------------------------------------------- #
     #
-    # Example (single-digit addition, 4-shot, leakage-safe -- matches the commented examples
-    # in src/train/train_tokenizer.py and src/utils/dataset.py):
+    # Example (two-digit addition, leakage-safe -- matches the commented examples in
+    # src/train/train_tokenizer.py and src/utils/dataset.py). Both operands are zero-padded to two
+    # digits, so every prompt has the same six positions, and the answer is written in reverse
+    # digit order (ones digit first, e.g. 47+85=132 is "47+85=231"), the order in which a carry
+    # is worked out by hand:
     #
     #     from functools import partial
     #
     #     import numpy as np
     #     from datasets import Dataset
     #
-    #     few_shot = 4
-    #
     #     # 1. Enumerate every (a, b) item, then split into disjoint train/val pools so a
     #     #    validation question never appears as a training question.
-    #     items = [(a, b) for a in range(10) for b in range(10)]
+    #     items = [(a, b) for a in range(100) for b in range(100)]  # operands 0 to 99
     #     rng = np.random.default_rng(seed)
     #     rng.shuffle(items)
     #     n_holdout = max(1, int(len(items) * holdout))
     #     pools = {"val": items[:n_holdout], "train": items[n_holdout:]}
     #
-    #     # 2. Build one split: the question comes from `q_pool`, few-shot ALWAYS from train. Each
-    #     #    shot looks like "7+5=12" and the prompt ends at "=", exactly the shape produced by
-    #     #    src/utils/dataset.py's example -- the same prompts you'll later run inference on. The
-    #     #    a/b/answer columns mirror the ground-truth dict that example stores under "metadata".
-    #     #    Rows are YIELDED one at a time, so Dataset.from_generator can write them to disk as
-    #     #    they come (fine for millions of rows).
+    #     # 2. Build one split from the questions in `q_pool`. The prompt ends at "=", exactly the
+    #     #    shape produced by src/utils/dataset.py's example -- the same prompts you'll later run
+    #     #    inference on. The a/b/answer columns mirror the ground-truth dict that example stores
+    #     #    under "metadata". Rows are YIELDED one at a time, so Dataset.from_generator can write
+    #     #    them to disk as they come (fine for millions of rows).
     #     def generate_split(total: int, q_pool: list, split_name: str, split_seed: int):
     #         srng = np.random.default_rng(split_seed)
-    #         fs_pool = pools["train"]
     #         for i in range(total):
-    #             shots = []                                     # the solved examples shown first
-    #             for j in srng.integers(len(fs_pool), size=few_shot):
-    #                 fa, fb = fs_pool[j]
-    #                 shots.append(f"{fa}+{fb}={fa + fb}")       # e.g. "7+5=12"
     #             a, b = q_pool[srng.integers(len(q_pool))]
-    #             prompt = "\n".join(shots) + f"\n{a}+{b}="      # ends at "=", answer to come
-    #             yield {"_id": f"{split_name}-{i}", "a": a, "b": b, "answer": str(a + b), "prompt": prompt}
+    #             prompt = f"{a:02}+{b:02}="                    # e.g. "07+85=", answer to come
+    #             answer = str(a + b)[::-1]                      # e.g. "29" for 92, ones digit first
+    #             yield {"_id": f"{split_name}-{i}", "a": a, "b": b, "answer": answer, "prompt": prompt}
     #
     #     # partial, not gen_kwargs: from_generator would treat a list in gen_kwargs as shards.
     #     def split(total: int, pool: str, name: str, split_seed: int) -> Dataset:
@@ -186,9 +182,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--holdout",
         type=float,
-        default=0.1,
-        help="Fraction of unique items held out for val questions (default: 0.1). "
-        "Independent of --val-size, which controls the number of val rows.",
+        default=0.5,
+        help="Fraction of unique items held out for val questions (default: 0.5, so the model must generalise "
+        "to at least as many questions as it trains on). Independent of --val-size, which controls the number "
+        "of val rows.",
     )
     parser.add_argument("--shard-size", type=str, default="500MB", help="Max shard size per Parquet file on the Hub")
     args = parser.parse_args()
