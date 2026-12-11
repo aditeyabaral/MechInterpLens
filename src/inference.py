@@ -76,8 +76,8 @@ def find_positions_of_interest(
     """Name prompt token positions for activation capture, ablation and paired patching.
 
     WHY this exists: by default we capture activations only at the answer's tokens. But often you
-    also want activations at specific INPUT positions -- e.g. for "7+5=" you might study the
-    representations sitting on the "7", the "5", and the "+". This function names those positions
+    also want activations at specific INPUT positions -- e.g. for "47+85=" you might study the
+    representations sitting on the operands' digits and the "+". This function names those positions
     so inference.py records residual/MLP/head/embedding activations there too, stored under
     result["activations"][name]. Pass the same name to --ablation-position in main.py or to
     --donor-position / --recipient-position in patch.py to intervene there. The default {}
@@ -107,10 +107,11 @@ def find_positions_of_interest(
     # to ablate at the final question's "+" (or use the key "eq_sign" to select its "=").
     # ----------------------------------------------------------------------------------- #
     #
-    # Example (a single-digit addition task with prompts like "7+5="), capturing the '+' operator
-    # and the '=' sign by scanning the per-token strings of the prompt:
+    # Example (a two-digit addition task with prompts like "47+85="), capturing the '+'
+    # operator and the '=' sign by scanning the per-token strings of the prompt (with few-shot
+    # examples, the last match wins, which is the final question's):
     #
-    #     str_tokens = model.to_str_tokens(prompt)  # ["7", "+", "5", "=", ...]
+    #     str_tokens = model.to_str_tokens(prompt)  # ["4", "7", "+", "8", "5", "="]
     #     positions: dict[str, int | None] = {}
     #     for idx, tok in enumerate(str_tokens):
     #         if tok.strip() == "+":
