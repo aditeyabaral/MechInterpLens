@@ -144,9 +144,9 @@ definitions, just enough to follow along:
 
 ## The three components we capture, side by side
 
-Of all those concepts, three are the actual things this template records and lets you switch off.
-They all live inside every transformer block, and each is a candidate "unit" of the model's
-computation you can study:
+Of all those concepts, three are the actual things this template records (the ablation sweep
+switches off the last two, neurons and heads). They all live inside every transformer block, and
+each is a candidate "unit" of the model's computation you can study:
 
 | Component | What it is | Shape (per token, in GPT-2) | Why study it |
 | --- | --- | --- | --- |
@@ -164,7 +164,8 @@ Everything in this template is one of two operations on those components:
 - **Extraction (observe):** attach hooks that copy activations out. Changes nothing about the model;
   we're just watching.
 - **Ablation (intervene):** attach hooks that force chosen activations to zero (or their average),
-  then watch how the answer changes. This is the causal test that turns a correlation ("this neuron
+  or, for *patching* (`src/patch.py`), to the values they take on another prompt, then watch how
+  the answer changes. This is the causal test that turns a correlation ("this neuron
   is active when…") into evidence ("the model *needs* this neuron to…").
 
 ## Zero vs mean ablation
