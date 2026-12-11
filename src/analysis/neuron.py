@@ -7,14 +7,16 @@ Two views of the neuron over the prompts of a capture (main.py --capture-activat
   BY POSITION (top panel): the neuron's average activation at every token of the prompt followed by its
   ground-truth answer, from one forward pass per prompt. Positions are counted from the end of the prompt
   (-1 is the last prompt token, answer_0 the answer's first token), so prompts of different lengths line
-  up where the answer begins; each tick also shows the first prompt's token there. A neuron that is silent
+  up where the answer begins; each tick also shows the token there in one example (the first of the longest
+  prompts with their answers). A neuron that is silent
   where the answer is worked out but active elsewhere is a warning for mean ablation, which adds its
   average there.
 
   BY METADATA (--by KEY, one panel per --positions name): the activation the capture recorded at that
   position, one point per prompt, against the prompt's metadata[KEY]. Numbers are drawn as a scatter (its
-  points coloured by a second key with --color-by) and printed as the mean over ranges of values; anything
-  else (a bool, a category) as the mean per value.
+  points coloured by a second key with --color-by) and printed as the mean per value, or per range of
+  values when there are more than 10 (--bin-width sets the range); anything else (a bool, a category) is
+  drawn and printed as the mean per value.
 
 A neuron can mix several features (superposition), so a clean pattern is a find, not a guarantee. See
 docs/06_after-the-sweep.md (inspecting a neuron).
@@ -26,9 +28,12 @@ import sys
 from numbers import Number
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+import matplotlib
 import torch
 from rich.table import Table
+
+matplotlib.use("Agg")  # headless backend: render to a file without a display server
+import matplotlib.pyplot as plt  # noqa: E402
 
 # This script lives in src/analysis/; put src/ on the import path so model.py and utils.* resolve when run from
 # the repo root.
@@ -98,7 +103,9 @@ if __name__ == "__main__":
 
     # By position, counted from the end of the prompt.
     by_offset: dict[int, list[float]] = {}
-    example: dict[int, str] = {}
+    example: dict[int, str] = {}  # one prompt with its answer, by offset, to label the positions
+    if any("answer" not in row["metadata"] for row in rows):
+        raise SystemExit("Every prompt's metadata needs an 'answer' (see PromptDataset.generate_prompts)")
     for row in rows:
         prompt = model.to_tokens(row["prompt"])[0].cpu()
         answer = model.tokenizer(row["metadata"]["answer"], add_special_tokens=False)["input_ids"]
@@ -106,15 +113,17 @@ if __name__ == "__main__":
         hook = f"blocks.{args.layer}.mlp.hook_post"
         _, cache = model.run_with_cache(tokens[None].to(model.cfg.device), names_filter=hook)
         for position, value in enumerate(cache[hook][0, :, args.neuron].tolist()):
-            offset = position - len(prompt)
-            by_offset.setdefault(offset, []).append(value)
-            example.setdefault(offset, model.tokenizer.decode(tokens[position]))
+            by_offset.setdefault(position - len(prompt), []).append(value)
+        if len(tokens) > len(example):
+            example = {i - len(prompt): model.tokenizer.decode(token) for i, token in enumerate(tokens)}
     offsets = sorted(by_offset)
     labels = [f"answer_{offset}" if offset >= 0 else str(offset) for offset in offsets]
+    # The example token at each position (blank where the example, a shorter prompt, has none).
+    shown = [repr(example[offset]) if offset in example else "" for offset in offsets]
     means = [sum(by_offset[offset]) / len(by_offset[offset]) for offset in offsets]
     table = Table("Position", "Example token", "Mean", "Prompts", title=f"{name} by position")
-    for label, offset, mean in zip(labels, offsets, means):
-        table.add_row(label, repr(example[offset]), f"{mean:+.2f}", str(len(by_offset[offset])))
+    for label, token, offset, mean in zip(labels, shown, offsets, means):
+        table.add_row(label, token, f"{mean:+.2f}", str(len(by_offset[offset])))
     print_table(table)
 
     panels = [["position"] * len(args.positions)]
@@ -122,7 +131,7 @@ if __name__ == "__main__":
         panels.append(args.positions)
     fig, axes = plt.subplot_mosaic(panels, figsize=(max(7, 1 + 0.9 * len(offsets)), 3.5 * len(panels)))
     axes["position"].bar(range(len(offsets)), means)
-    axes["position"].set_xticks(range(len(offsets)), [f"{label}\n{example[o]!r}" for label, o in zip(labels, offsets)])
+    axes["position"].set_xticks(range(len(offsets)), [f"{label}\n{token}" for label, token in zip(labels, shown)])
     axes["position"].set(title=f"{name}: average activation at each position", ylabel="activation")
 
     # Against the metadata, at each captured position.
