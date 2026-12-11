@@ -7,6 +7,7 @@ place. Each intervention .pt is treated as one SETTING, labelled by its filename
 how src/analysis/lasso.py takes a --dir of runs.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,25 +20,32 @@ def _metric_value(entry: dict[str, Any], metric: str) -> float:
     "accuracy_drop" is the whole-answer drop (the default); "mean_step_accuracy_drop" the drop
     averaged over the answer steps; "step:<name>" the drop at one step, where <name> is one of the
     run's metadata["step_names"] (e.g. "step:step0" for the answer's first token, "step:eos" for
-    stopping), NaN if no prompt has that step.
+    stopping), NaN if no prompt has that step. Both step metrics are NaN for older files that saved
+    no per-step drops.
     """
     if metric == "accuracy_drop":
         return float(entry[metric])
     if metric == "mean_step_accuracy_drop":
-        drops = entry["step_accuracy_drop"]
+        drops = entry.get("step_accuracy_drop", {})
+        if not drops:
+            return float("nan")
         return sum(drops.values()) / len(drops)
     if metric.startswith("step:"):
-        return float(entry["step_accuracy_drop"].get(metric[len("step:") :], float("nan")))
+        return float(entry.get("step_accuracy_drop", {}).get(metric[len("step:") :], float("nan")))
     raise ValueError(f"Unknown metric {metric!r}: use accuracy_drop, mean_step_accuracy_drop or step:<name>")
 
 
-def load_ablations(pt_path: Path, metric: str = "accuracy_drop") -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
+def load_ablations(
+    pt_path: Path, metric: str = "accuracy_drop", report: Callable | None = None
+) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
     """Load one intervention file's per-component ablation summary + metadata, dropping heavy rows.
 
     Args:
         pt_path: A .pt file written by `src/main.py --intervention` (has an "ablations" key).
         metric: Which drop the summary's "accuracy_drop" holds (see _metric_value); the default is the
             whole-answer accuracy drop.
+        report: Optional callback, called as report(label, loaded file, metric) before the per-prompt
+            rows are discarded (plot_ablations.py prints its terminal table this way).
 
     Returns:
         (summary, metadata), or None if the file is absent, empty (a still-running / failed run), or
@@ -60,6 +68,8 @@ def load_ablations(pt_path: Path, metric: str = "accuracy_drop") -> tuple[list[d
         raise KeyError(
             f"{pt_path.name}: ablations have no 'accuracy_drop' -- was it written by src/main.py --intervention?"
         )
+    if report is not None:
+        report(pt_path.stem, loaded, metric)
     summary = [
         {
             "layer_idx": a["layer_idx"],
@@ -132,13 +142,14 @@ def common_layout(loaded: dict[str, tuple[list[dict[str, Any]], dict[str, Any]]]
 
 
 def load_settings(
-    settings: dict[str, Path], metric: str = "accuracy_drop"
+    settings: dict[str, Path], metric: str = "accuracy_drop", report: Callable | None = None
 ) -> dict[str, tuple[list[dict[str, Any]], dict[str, Any]]]:
     """Load each setting's .pt once, keeping only the ones with usable ablations.
 
     Args:
         settings: {label: intervention .pt path} (from discover_settings).
         metric: Which drop to load (see _metric_value).
+        report: Optional callback passed to load_ablations.
 
     Returns:
         {label: (summary, metadata)} for the files that loaded -- missing/empty/non-intervention
@@ -147,7 +158,7 @@ def load_settings(
     """
     loaded = {}
     for label, path in settings.items():
-        result = load_ablations(Path(path), metric)
+        result = load_ablations(Path(path), metric, report)
         if result and result[0]:  # has ablations
             loaded[label] = result
     return loaded

@@ -4,7 +4,7 @@ This file works on any decoder-only model out of the box (it talks to the model 
 TransformerLens `TransformerBridge` from src/model.py). Two functions are the task-specific
 override points you may want to customise (both have sensible defaults and `TODO` markers):
   - find_answer_span(generated_text):        which span of the generation is "the answer".
-  - find_positions_of_interest(model, prompt, metadata): which prompt token positions to capture.
+  - find_positions_of_interest(model, prompt, metadata): which prompt token positions to capture or intervene at.
 Everything else (the capture, ablation hooks, and the run loop) is task-agnostic.
 
 HOW CAPTURE AND ABLATION WORK HERE (the TransformerLens idea):
@@ -27,6 +27,7 @@ HOW CAPTURE AND ABLATION WORK HERE (the TransformerLens idea):
 """
 
 import re
+from itertools import groupby
 from typing import Any
 
 import torch
@@ -72,14 +73,16 @@ def find_answer_span(generated_text: str) -> tuple[str, int, int] | None:
 def find_positions_of_interest(
     model: TransformerBridge, prompt: str, metadata: dict[str, Any]
 ) -> dict[str, int | None]:
-    """Return extra PROMPT token positions to capture activations at (for --capture-activations).
+    """Name prompt token positions for activation capture, ablation and paired patching.
 
     WHY this exists: by default we capture activations only at the answer's tokens. But often you
-    also want activations at specific INPUT positions -- e.g. for "7+5=" you might study the
-    representations sitting on the "7", the "5", and the "+". This function names those positions
+    also want activations at specific INPUT positions -- e.g. for "47+85=" you might study the
+    representations sitting on the operands' digits and the "+". This function names those positions
     so inference.py records residual/MLP/head/embedding activations there too, stored under
-    result["activations"][name]. The default returns nothing, which is fine if you only care about
-    the answer.
+    result["activations"][name]. Pass the same name to --ablation-position in main.py or to
+    --donor-position / --recipient-position in patch.py to intervene there. The default {}
+    defines no custom positions. The built-in intervention position "last_prompt_token"
+    is resolved automatically.
 
     Args:
         model: The TransformerLens bridge. Useful helpers: `model.to_str_tokens(prompt)` returns
@@ -90,22 +93,25 @@ def find_positions_of_interest(
             the ground truth, e.g. to tell which number in the prompt is the first operand.
 
     Returns:
-        dict mapping a name you choose to a token index within the prompt (or None to skip it).
-        Don't use names starting with "answer_": those are the answer's own positions.
+        A dict mapping a task-defined name to a zero-based token index in this prompt. If a
+        position is absent, omit its key or return None for it. Reserve "last_prompt_token"
+        for the built-in selector and the "answer_" prefix for generated answer positions.
         IMPORTANT: index the tokens exactly as `model.to_tokens(prompt)` produces them, which is how
         inference.py tokenizes prompts. That includes a BOS token at index 0 if, and only if, your
         tokenizer adds one (load_model in src/model.py sets this up to match training), and
         `model.to_str_tokens(prompt)` follows the same rule, so its indices always line up.
     """
     # ----------------------------------------------------------------------------------- #
-    # TODO (optional): return the prompt token positions you want to study, e.g.
-    #     {"operator": 5, "first_operand": 3}. Leave it returning {} to capture only the answer.
+    # TODO (optional): compute the index for each named position on the current prompt.
+    # For the addition example below, uncomment the block and pass --ablation-position operator
+    # to ablate at the question's "+" (or use the key "eq_sign" to select its "=").
     # ----------------------------------------------------------------------------------- #
     #
-    # Example (a single-digit addition task with prompts like "7+5="), capturing the '+' operator
-    # and the '=' sign by scanning the per-token strings of the prompt:
+    # Example (a two-digit addition task with prompts like "47+85="), capturing the '+'
+    # operator and the '=' sign by scanning the per-token strings of the prompt (with few-shot
+    # examples, the last match wins, which is the final question's):
     #
-    #     str_tokens = model.to_str_tokens(prompt)  # ["7", "+", "5", "=", ...]
+    #     str_tokens = model.to_str_tokens(prompt)  # ["4", "7", "+", "8", "5", "="]
     #     positions: dict[str, int | None] = {}
     #     for idx, tok in enumerate(str_tokens):
     #         if tok.strip() == "+":
@@ -116,6 +122,23 @@ def find_positions_of_interest(
     #
     # ----------------------------------------------------------------------------------- #
     return {}
+
+
+def resolve_prompt_position(model: TransformerBridge, entry: dict, name: str, length: int) -> int | None:
+    """Resolve an intervention site in one tokenized prompt.
+
+    `length` is the number of tokens in model.to_tokens(entry["prompt"]), including any BOS.
+    "last_prompt_token" selects the final token. Other names are keys supplied by the task's
+    find_positions_of_interest() for this entry. A missing site returns None. Ablation skips
+    that prompt. Patching requires the requested site on each side of the pair.
+    """
+    if name == "last_prompt_token":
+        return length - 1 if length else None
+    pos = find_positions_of_interest(model, entry["prompt"], entry.get("metadata", {})).get(name)
+    # A negative or too-large index would ablate/patch nothing (or the wrong token) without an error.
+    if pos is not None and not 0 <= pos < length:
+        raise ValueError(f"Position {name!r} must be a token index in [0, {length}), got {pos}")
+    return pos
 
 
 def _map_char_to_token(model: TransformerBridge, token_ids: torch.Tensor, target_char_position: int) -> int | None:
@@ -227,6 +250,7 @@ def build_ablation_hooks(
     mlp_ablation: dict[int, list[int]] | None,
     head_ablation: dict[int, list[int]] | None,
     means: dict[str, dict[int, torch.Tensor]] | None = None,
+    position: int | None = None,
 ) -> list[tuple[str, Any]]:
     """Build the TransformerLens forward-hook list that knocks out the requested neurons/heads.
 
@@ -243,11 +267,14 @@ def build_ablation_hooks(
         head_ablation: Optional dict {layer_idx: [head indices]} of attention heads to ablate,
             applied to blocks.{layer}.attn.hook_z (shape [batch, pos, n_heads, d_head]).
         means: None for zero ablation, or mean_activations' output for mean ablation.
+        position: None to ablate at every token position, or one token index (the same for every
+            sequence in the batch, see --ablation-position) to ablate only there.
 
     Returns:
         A list of (hook_name, hook_fn) pairs suitable for model.run_with_hooks / model.hooks.
         Empty if no ablation was requested.
     """
+    positions = slice(None) if position is None else slice(position, position + 1)
     hooks: list[tuple[str, Any]] = []
 
     if mlp_ablation:
@@ -260,7 +287,7 @@ def build_ablation_hooks(
             def mlp_hook(
                 act: torch.Tensor, hook: HookPoint, idxs: list[int] = idxs, value: float | torch.Tensor = value
             ) -> torch.Tensor:
-                act[..., idxs] = value  # overwrite these neurons at every position
+                act[:, positions, idxs] = value  # overwrite these neurons at the ablated position(s)
                 return act
 
             hooks.append((f"blocks.{layer_idx}.mlp.hook_post", mlp_hook))
@@ -273,7 +300,7 @@ def build_ablation_hooks(
             def head_hook(
                 act: torch.Tensor, hook: HookPoint, idxs: list[int] = idxs, value: float | torch.Tensor = value
             ) -> torch.Tensor:
-                act[:, :, idxs, :] = value  # overwrite these heads' outputs at every position
+                act[:, positions, idxs, :] = value  # overwrite these heads' outputs at the ablated position(s)
                 return act
 
             hooks.append((f"blocks.{layer_idx}.attn.hook_z", head_hook))
@@ -633,12 +660,12 @@ def _step_names(n_steps: int) -> list[str]:
 
 
 def build_teacher_forced_batches(
-    model: TransformerBridge, dataset: PromptDataset, batch_size: int
+    model: TransformerBridge, dataset: PromptDataset, batch_size: int, positions: list[int] | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Tokenize every prompt with its target answer and <eos>, grouped into batches of one sequence length.
 
-    Prompts are grouped by (prompt length, answer length), so no batch needs padding: batched results
-    equal unbatched ones, and every sequence in a batch has its answer steps at the same positions.
+    Prompts with the same prompt length, answer length and intervention position share a batch.
+    No padding is needed, and all answer steps align across rows.
     Built once, then reused for every ablation.
 
     Args:
@@ -646,14 +673,19 @@ def build_teacher_forced_batches(
         dataset: The prompts; each entry's metadata must carry "answer", the ground-truth answer
             text (the same field generation is scored against).
         batch_size: Maximum sequences per forward pass.
+        positions: None, or one token index per prompt (from --ablation-position) to ablate at; prompts
+            with different indices go into different batches.
 
     Returns:
         (batches, names): names are the step columns (see _step_names). Each batch is
         {"indices": prompt indices [B], "tokens": [B, prompt_length + answer_length + 1] on the
-        model's device, "prompt_length": int, "columns": the column of each answer step, in order}.
+        model's device, "prompt_length": int, "columns": the column of each answer step, in order,
+        "position": the batch's ablation position, or None to ablate at every position}.
     """
+    if batch_size < 1:
+        raise ValueError("Teacher-forced batch size must be positive")
     eos_id = model.tokenizer.eos_token_id
-    groups: dict[tuple[int, int], list[tuple[int, torch.Tensor]]] = {}
+    groups: dict[tuple[int, int, int | None], list[tuple[int, torch.Tensor]]] = {}
     for i, entry in enumerate(dataset.prompts):
         answer = entry.get("metadata", {}).get("answer")
         if answer is None:
@@ -662,12 +694,14 @@ def build_teacher_forced_batches(
         # The answer as training tokenized it: on its own, without special tokens (src/train/train_model.py).
         answer_ids = model.tokenizer(answer, add_special_tokens=False)["input_ids"]
         tokens = torch.cat([prompt_tokens, torch.tensor([*answer_ids, eos_id])])
-        groups.setdefault((len(prompt_tokens), len(answer_ids)), []).append((i, tokens))
+        groups.setdefault(
+            (len(prompt_tokens), len(answer_ids), positions[i] if positions is not None else None), []
+        ).append((i, tokens))
 
-    longest = max((n_answer for _, n_answer in groups), default=0)
+    longest = max((n_answer for _, n_answer, _ in groups), default=0)
     names = _step_names(longest)
     batches: list[dict[str, Any]] = []
-    for (prompt_length, n_answer), members in sorted(groups.items()):
+    for (prompt_length, n_answer, position), members in sorted(groups.items()):
         columns = list(range(n_answer)) + [names.index("eos")]
         for start in range(0, len(members), batch_size):
             chunk = members[start : start + batch_size]
@@ -677,6 +711,7 @@ def build_teacher_forced_batches(
                     "tokens": torch.stack([tokens for _, tokens in chunk]).to(model.cfg.device),
                     "prompt_length": prompt_length,
                     "columns": columns,
+                    "position": position,
                 }
             )
     return batches, names
@@ -694,6 +729,8 @@ def score_teacher_forced(
 ) -> torch.Tensor:
     """Whether the model's top token is right at every answer step, with optional ablation, in one pass per batch.
 
+    The ablation applies at each batch's "position" (every position when it is None).
+
     Args:
         model: The TransformerLens bridge.
         batches: From build_teacher_forced_batches.
@@ -708,16 +745,18 @@ def score_teacher_forced(
         NOT_APPLICABLE if the prompt has no such step.
     """
     correct = torch.full((n_prompts, n_columns), NOT_APPLICABLE, dtype=torch.uint8)
-    with model.hooks(fwd_hooks=build_ablation_hooks(mlp_ablation, head_ablation, means)):
-        for batch in batches:
-            tokens, start, columns = batch["tokens"], batch["prompt_length"], batch["columns"]
-            n_steps = len(columns)
-            logits = model(tokens, return_type="logits")  # [B, seq_len, vocab]
-            # The prediction at position p is for token p + 1, so positions start-1 .. start+n_steps-2
-            # predict the answer tokens and <eos> at positions start .. start+n_steps-1.
-            predicted = logits[:, start - 1 : start - 1 + n_steps].argmax(dim=-1)
-            right = (predicted == tokens[:, start : start + n_steps]).to(torch.uint8).cpu()
-            correct[batch["indices"][:, None], torch.tensor(columns)[None, :]] = right
+    for position, matching in groupby(batches, key=lambda batch: batch["position"]):
+        hooks = build_ablation_hooks(mlp_ablation, head_ablation, means, position)
+        with model.hooks(fwd_hooks=hooks):
+            for batch in matching:
+                tokens, start, columns = batch["tokens"], batch["prompt_length"], batch["columns"]
+                n_steps = len(columns)
+                logits = model(tokens, return_type="logits")  # [B, seq_len, vocab]
+                # The prediction at position p is for token p + 1, so positions start-1 .. start+n_steps-2
+                # predict the answer tokens and <eos> at positions start .. start+n_steps-1.
+                predicted = logits[:, start - 1 : start - 1 + n_steps].argmax(dim=-1)
+                right = (predicted == tokens[:, start : start + n_steps]).to(torch.uint8).cpu()
+                correct[batch["indices"][:, None], torch.tensor(columns)[None, :]] = right
     return correct
 
 
@@ -728,7 +767,11 @@ def mean_activations(
     """Each MLP neuron's and attention head's average output, for mean ablation (--ablation-type mean).
 
     The average is over every token of every sequence in `batches` (from build_teacher_forced_batches:
-    each prompt with its correct answer and <eos>), computed in one unablated pass.
+    each prompt with its correct answer and <eos>), computed in one unablated pass. With --ablation-position
+    (batches that carry a "position"), it is over the ablated token of each sequence only: the
+    component's typical output AT that position, which is what the ablation then substitutes for this
+    prompt's. An average over every token would also shift the component to the typical level of other
+    positions.
 
     Returns:
         {"mlp": {layer: Tensor[d_mlp]}, "heads": {layer: Tensor[n_heads, d_head]}}, on the model's device.
@@ -739,10 +782,12 @@ def mean_activations(
     n_tokens = 0
     for batch in batches:
         _, cache = model.run_with_cache(batch["tokens"], names_filter=list(names))
+        position = batch["position"]
+        positions = slice(None) if position is None else slice(position, position + 1)
         for name in names:
-            total = cache[name].sum(dim=(0, 1))  # summed over batch and position
+            total = cache[name][:, positions].sum(dim=(0, 1))  # summed over batch and (averaged) positions
             sums[name] = sums[name] + total if name in sums else total
-        n_tokens += batch["tokens"].numel()
+        n_tokens += batch["tokens"].numel() if position is None else len(batch["tokens"])
     means: dict[str, dict[int, torch.Tensor]] = {"mlp": {}, "heads": {}}
     for name, (kind, layer) in names.items():
         means[kind][layer] = sums[name] / n_tokens

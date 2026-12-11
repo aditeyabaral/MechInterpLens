@@ -1,7 +1,7 @@
 # Reading list
 
 A path through the ideas this template puts into practice, roughly in the order to read them. Each
-entry says why it matters here. You don't need all of it to use the template; [concepts](concepts.md)
+entry says why it matters here. You don't need all of it to use the template; [concepts](01_concepts.md)
 covers the essentials.
 
 ## Start here
@@ -34,7 +34,7 @@ covers the essentials.
   including how the circuit forms during grokking. The closest in spirit to this template.
 - **[Interpretability in the Wild: a Circuit for Indirect Object Identification in GPT-2 small](https://arxiv.org/abs/2211.00593)**
   (Wang et al., 2022): a circuit of more than 20 heads in a real model, found with the path-patching
-  version of the techniques in [after the sweep](after-the-sweep.md).
+  version of the techniques in [after the sweep](06_after-the-sweep.md).
 
 ## Methods for causal analysis
 

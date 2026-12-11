@@ -21,9 +21,13 @@ Only the compact feature matrices, not the raw rows, accumulate across files):
      (build_target) from X, on 80% of the rows, and score it by accuracy on the other 20%. L1 drives
      most coefficients to exactly zero, so the features with non-zero coefficients are the set the
      probe relies on -- the "important" neurons/heads for that condition and position. A probe that
-     can't beat chance on the held-out rows has found nothing, and selects no features.
-  6. Save lasso_shortlist.json: per layer, per condition and position, the important feature indices, their
-     weights and the held-out accuracy, plus a top-level "conditions" block recording row counts.
+     can't beat chance on the held-out rows has found nothing, and selects no features. With
+     --group-by FIELD, rows sharing a value of that prompt metadata field are kept together, so the
+     held-out 20% (and each cross-validation fold) holds out whole groups instead of single rows.
+  6. Print a table of the fits (rows used, train/test split, held-out and majority-class accuracy,
+     features selected) and save lasso_shortlist.json: per layer, per condition and position, the
+     important feature indices, their weights and the held-out accuracy, plus a top-level "conditions"
+     block recording row counts.
 
 A caveat worth knowing: a probe finds where information can be READ, which is not the same as what the
 model USES. That is why the next step ablates the flagged components (main.py --intervention). For a
@@ -50,7 +54,8 @@ Output format (lasso_shortlist.json), consumed by `main.py --intervention`:
                                      "chance": float, "p_value": float, "C": float, "n_train": int,
                                      "n_test": int}
         }
-      }
+      },
+      "group_by": str                          # only with --group-by: the metadata field rows were grouped by
     }
 Each "features" entry is a feature index (see the convention above); the matching "weight" is its
 largest absolute coefficient over the target's classes (its standardised effect size). L1 logistic
@@ -59,11 +64,12 @@ weights), so rank features by weight rather than trusting the selection alone. "
 accuracy, "chance" the accuracy of always guessing the most common class, and "p_value" a one-sided
 binomial test of score > chance; a fit with p >= 0.01 selects no features. At each layer, main.py
 ablates the UNION of every condition's features. If you change this format, update the
-reader in main.py's intervention block to match.
+reader (ablation_jobs in src/utils/interventions.py) to match.
 """
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -71,10 +77,17 @@ from typing import Any
 import numpy as np
 import torch
 from joblib import Parallel, delayed
+from rich.table import Column, Table
 from scipy.stats import binomtest
 from sklearn.linear_model import LogisticRegression, LogisticRegressionCV
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GridSearchCV, GroupKFold, GroupShuffleSplit, train_test_split
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+# This script lives in src/analysis/; put src/ on the import path so utils.* resolves when run
+# as `python src/analysis/lasso.py` from the repo root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from utils.tables import print_table  # noqa: E402
 
 
 def keep_row(row: dict[str, Any], metadata: dict[str, Any]) -> bool:
@@ -134,9 +147,9 @@ def assign_condition(row: dict[str, Any], metadata: dict[str, Any]) -> str | Non
     #     row["result"]["completion"]      -> the full generated text
     # ----------------------------------------------------------------------------------- #
     #
-    # Example: compare prompts whose generated answer is a single digit vs anything else:
+    # Example: compare prompts whose generated answer has three digits vs anything else:
     #     ans = (row["result"]["answer"]["token"] or "").strip()
-    #     return "single_digit" if ans.isdigit() and len(ans) == 1 else "other"
+    #     return "three_digits" if ans.isdigit() and len(ans) == 3 else "other"
     #
     return "all"
 
@@ -167,11 +180,11 @@ def build_target(row: dict[str, Any], metadata: dict[str, Any], position: str) -
     # truth, e.g. the operands), row["result"]["answer"]["token"] / ["token_id"].
     # ----------------------------------------------------------------------------------- #
     #
-    # Example (single-digit addition, prompts like "...\n7+5="): does the representation at the
-    # "+" (find_positions_of_interest's "operator") already know whether the sum carries?
+    # Example (two-digit addition, prompts like "47+85="): does the representation at the
+    # "+" (find_positions_of_interest's "operator") already know whether the ones digits carry?
     #     if position != "operator":
     #         return None
-    #     return int(int(row["metadata"]["answer"]) >= 10)
+    #     return int(row["metadata"]["carry"])
     #
     token_ids = row["result"]["answer"]["token_id"]
     if token_ids is None:
@@ -227,6 +240,7 @@ def _accumulate_features(
     metadata: dict[str, Any],
     layer_indices: list[int],
     buckets: dict[str, dict[int, dict[str, list]]],
+    group_by: str | None = None,
 ) -> None:
     """Extract one file's kept rows into shared per-condition/per-layer feature buckets.
 
@@ -234,6 +248,7 @@ def _accumulate_features(
     (lists) -- so it can be called once per file to accumulate across files. Rows dropped by keep_row, or by
     assign_condition/build_target returning None, are skipped. Only the compact feature vectors are
     retained, so the caller can free this file's `rows` afterwards even though `buckets` lives on.
+    With `group_by`, each bucket also gets "groups": the row's metadata[group_by] value (as JSON).
     """
     for row in rows:
         if not keep_row(row, metadata):
@@ -253,6 +268,10 @@ def _accumulate_features(
                 layer_bucket = buckets.setdefault(key, {}).setdefault(layer_idx, {"X": [], "y": []})
                 layer_bucket["X"].append(feat)
                 layer_bucket["y"].append(target)
+                if group_by is not None:
+                    if group_by not in row["metadata"]:
+                        raise ValueError(f"Missing probe grouping field {group_by!r} on prompt {row['prompt']!r}")
+                    layer_bucket.setdefault("groups", []).append(json.dumps(row["metadata"][group_by], sort_keys=True))
 
 
 def _finalize_matrices(
@@ -260,7 +279,8 @@ def _finalize_matrices(
 ) -> dict[str, dict[int, dict[str, np.ndarray]]]:
     """Convert accumulated feature lists into numpy arrays, once every file has been processed.
 
-    Returns condition_name -> layer_idx -> {"X": [N, num_mlp + num_heads], "y": [N]}.
+    Returns condition_name -> layer_idx -> {"X": [N, num_mlp + num_heads], "y": [N]}, plus "groups": [N]
+    when the rows were grouped (--group-by).
     """
     matrices: dict[str, dict[int, dict[str, np.ndarray]]] = {}
     for condition, by_layer in buckets.items():
@@ -269,11 +289,63 @@ def _finalize_matrices(
             matrices[condition][layer_idx] = {
                 "X": np.array(d["X"], dtype=np.float32),
                 "y": np.array(d["y"], dtype=np.int64),
+                **({"groups": np.array(d["groups"])} if "groups" in d else {}),
             }
     return matrices
 
 
-def run_lasso(x: np.ndarray, y: np.ndarray, min_samples: int = 50, n_jobs: int = -1) -> dict[str, Any] | None:
+def _select_c(x_train: np.ndarray, y_train: np.ndarray, group_folds: list | None, n_jobs: int) -> float:
+    """Choose the strongest L1 penalty within one standard error of the best validation accuracy.
+
+    Args:
+        x_train: The training rows (unscaled).
+        y_train: Their target classes.
+        group_folds: None for 3-fold cross-validation over rows, or the (fit, validate) index pairs of
+            a grouped split (see run_lasso).
+        n_jobs: Processes for the cross-validation folds.
+    """
+    candidates = np.logspace(-3, 1, 6)  # ascending, so the first C within one SE is the strongest penalty
+    if group_folds is None:
+        cv = LogisticRegressionCV(
+            Cs=candidates,
+            l1_ratios=[1.0],  # pure L1
+            solver="saga",
+            cv=3,
+            scoring="accuracy",
+            max_iter=500,
+            random_state=42,
+            n_jobs=n_jobs,
+            refit=False,
+            use_legacy_attributes=False,
+        ).fit(StandardScaler().fit_transform(x_train), y_train)
+        scores = cv.scores_ if not isinstance(cv.scores_, dict) else next(iter(cv.scores_.values()))
+        scores = np.asarray(scores).reshape(np.asarray(scores).shape[0], -1)  # [folds, Cs]
+    else:
+        # Fit the scaler separately inside each fold so held-out groups never enter preprocessing.
+        estimator = make_pipeline(
+            StandardScaler(), LogisticRegression(l1_ratio=1.0, solver="saga", max_iter=500, random_state=42)
+        )
+        search = GridSearchCV(
+            estimator,
+            {"logisticregression__C": candidates},
+            scoring="accuracy",
+            cv=group_folds,
+            n_jobs=n_jobs,
+            refit=False,
+            error_score="raise",
+        ).fit(x_train, y_train)
+        scores = np.stack([search.cv_results_[f"split{i}_test_score"] for i in range(len(group_folds))])
+    # One-standard-error rule. Where the target can't be read at all, every C scores about the same, so
+    # this picks the sparsest fit instead of keeping every feature.
+    mean = scores.mean(axis=0)
+    se = scores.std(axis=0, ddof=1) / np.sqrt(len(scores))
+    best = int(np.argmax(mean))
+    return float(candidates[np.flatnonzero(mean >= mean[best] - se[best])[0]])
+
+
+def run_lasso(
+    x: np.ndarray, y: np.ndarray, min_samples: int = 50, n_jobs: int = -1, groups: np.ndarray | None = None
+) -> dict[str, Any] | None:
     """Fit a cross-validated L1 logistic regression (a sparse probe) and return the important features.
 
     The rows are split 80/20 (fixed seed). The regularisation strength C is chosen by 3-fold
@@ -281,6 +353,8 @@ def run_lasso(x: np.ndarray, y: np.ndarray, min_samples: int = 50, n_jobs: int =
     accuracy is within one standard error of the best -- the sparsest fit that is about as good),
     then refitted on the 80% and scored by accuracy on the held-out 20%. X is standardised (on the
     80%) so coefficients are comparable and the L1 penalty treats every feature on the same scale.
+    With `groups`, the 80/20 split and the 3 folds are over groups instead of rows (no group is ever
+    on both sides), and X is standardised within each fold.
 
     Args:
         x: Feature matrix [N, n_features].
@@ -288,6 +362,8 @@ def run_lasso(x: np.ndarray, y: np.ndarray, min_samples: int = 50, n_jobs: int =
         min_samples: Skip (return None) if there are fewer than this many rows, or fewer than two classes
             (in all the rows, or in the 80% the probe is trained on).
         n_jobs: Processes for the cross-validation folds (1 when the caller runs several fits in parallel).
+        groups: Optional group label per row [N] (--group-by). Skipped (None) with fewer than 4 groups,
+            or if a fold's training part has a single class.
 
     Returns:
         {"features": [indices], "weight": [importances], "score", "chance", "p_value", "C", "n_train",
@@ -299,30 +375,22 @@ def run_lasso(x: np.ndarray, y: np.ndarray, min_samples: int = 50, n_jobs: int =
     """
     if x.shape[0] < min_samples or len(np.unique(y)) < 2:
         return None
-    x_train, x_test, y_train, y_test = train_test_split(x, y, test_size=0.2, random_state=42)
+    folds = None
+    if groups is None:
+        train, test = train_test_split(np.arange(len(y)), test_size=0.2, random_state=42)
+    else:
+        if len(np.unique(groups)) < 4:  # too few groups to hold out ~20% and still make 3 training folds
+            return None
+        train, test = next(GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42).split(x, y, groups))
+        folds = list(GroupKFold(n_splits=3).split(x[train], y[train], groups[train]))
+        if any(len(np.unique(y[train][fit])) < 2 for fit, _ in folds):
+            return None
+    x_train, x_test, y_train, y_test = x[train], x[test], y[train], y[test]
     if len(np.unique(y_train)) < 2:  # every row of the other classes landed in the 20%: nothing to fit
         return None
+    c_value = _select_c(x_train, y_train, folds, n_jobs)
     scaler = StandardScaler().fit(x_train)
     x_train, x_test = scaler.transform(x_train), scaler.transform(x_test)
-    cv = LogisticRegressionCV(
-        Cs=np.logspace(-3, 1, 6),
-        l1_ratios=[1.0],  # pure L1
-        solver="saga",
-        cv=3,
-        scoring="accuracy",
-        max_iter=500,
-        random_state=42,
-        n_jobs=n_jobs,
-        refit=False,
-        use_legacy_attributes=False,
-    ).fit(x_train, y_train)
-    # One-standard-error rule. Where the target can't be read at all, every C scores about the same, so
-    # this picks the sparsest fit instead of keeping every feature.
-    scores = cv.scores_ if not isinstance(cv.scores_, dict) else next(iter(cv.scores_.values()))
-    scores = np.asarray(scores).reshape(np.asarray(scores).shape[0], -1)  # [folds, Cs]
-    mean, se = scores.mean(axis=0), scores.std(axis=0, ddof=1) / np.sqrt(scores.shape[0])
-    best = int(np.argmax(mean))
-    c_value = float(cv.Cs_[np.flatnonzero(mean >= mean[best] - se[best])[0]])  # Cs_ is ascending
     probe = LogisticRegression(C=c_value, l1_ratio=1.0, solver="saga", max_iter=500, random_state=42)
     probe.fit(x_train, y_train)
     importance = np.abs(probe.coef_).max(axis=0)
@@ -356,6 +424,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--output", "-o", type=str, default="lasso_shortlist.json", help="Where to write the shortlist JSON."
     )
+    parser.add_argument(
+        "--group-by",
+        help="A prompt metadata field: rows with the same value stay together in the train/test split and the "
+        "cross-validation folds (e.g. the operands, so a test question never appears in training).",
+    )
     args = parser.parse_args()
 
     pt_files = sorted(Path(args.dir).glob("*.pt"))
@@ -378,7 +451,7 @@ if __name__ == "__main__":
         if not layer_indices:
             layer_indices = metadata.get("layer_indices", [])
             num_heads = metadata.get("num_attention_heads", 0)
-        _accumulate_features(rows, metadata, layer_indices, buckets)
+        _accumulate_features(rows, metadata, layer_indices, buckets, args.group_by)
         print(f"{pt_file.name}: {len(rows)} rows")
         del rows, loaded  # free this file's raw activations before loading the next
 
@@ -421,21 +494,42 @@ if __name__ == "__main__":
         if layer_idx in by_layer
     ]
     start = time.time()
-    fits = Parallel(n_jobs=-1)(delayed(run_lasso)(d["X"], d["y"], n_jobs=1) for _, _, d in jobs)
+    fits = Parallel(n_jobs=-1)(delayed(run_lasso)(d["X"], d["y"], n_jobs=1, groups=d.get("groups")) for _, _, d in jobs)
     print(f"{len(jobs)} fits in {time.time() - start:.0f}s")
+    table = Table(
+        "Layer",
+        Column("Condition", overflow="fold"),
+        Column("Position", overflow="fold"),
+        "Usable",
+        "Train/test",
+        "Accuracy",
+        "Majority",
+        "Selected",
+        title="L1 probes (target: build_target) · head feature: output L2 norm",
+    )
     for layer_idx in layer_indices:
         layer_out: dict[str, Any] = {}
-        for (job_layer, condition, _), flagged in zip(jobs, fits):
-            if job_layer != layer_idx or flagged is None:
+        for (job_layer, condition, matrix), flagged in zip(jobs, fits):
+            if job_layer != layer_idx:
+                continue
+            label, position = condition.rsplit("|", 1)
+            columns = [str(layer_idx), label, position, str(len(matrix["y"]))]
+            if flagged is None:
+                table.add_row(*columns, "—", "—", "—", "skipped")
                 continue
             layer_out[condition] = flagged  # {"features": [...], "weight": [...], "score": ..., ...}
-            print(
-                f"  layer {layer_idx} | '{condition}': {len(flagged['features'])} important features, "
-                f"held-out accuracy {flagged['score']:.3f} (chance {flagged['chance']:.3f}, "
-                f"{flagged['n_train']}+{flagged['n_test']} rows)"
+            table.add_row(
+                *columns,
+                f"{flagged['n_train']}/{flagged['n_test']}",
+                f"{flagged['score']:.3f}",
+                f"{flagged['chance']:.3f}",
+                str(len(flagged["features"])),
             )
         analysis["layers"][str(layer_idx)] = layer_out
 
+    print_table(table)
+    if args.group_by:
+        analysis["group_by"] = args.group_by
     with open(args.output, "w") as f:
         json.dump(analysis, f, indent=2)
     print(f"\nSaved analysis to {args.output}")

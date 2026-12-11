@@ -1,14 +1,14 @@
 # Building a model (steps 1–3)
 
 Steps 1–3 build your toy model: a tokenizer, a dataset, and a small GPT-2 trained on it. Then
-[analysing a model](analysing-a-model.md) (steps 4–7) studies it. If you'd rather study an existing
-model, see [analysing a pretrained model](customising.md#analysing-a-pretrained-model).
+[analysing a model](03_analysing-a-model.md) (steps 4–7) studies it. If you'd rather study an existing
+model, see [analysing a pretrained model](05_customising.md#analysing-a-pretrained-model).
 
 > [!NOTE]
 > **Local by default.** `--hub-name` is optional for `train_tokenizer.py`, `create_dataset.py`, and
-> `train_model.py`: the output is always saved locally (`./artifacts/tokenizer`,
-> `./artifacts/dataset`, `--output-dir` for the model, default `./saved_models`) with no Hugging
-> Face login needed. Pass `--hub-name <user>/...` to also push it to the Hub (log in once with
+> `train_model.py`: the output is always saved locally (by default to `./artifacts/tokenizer`,
+> `./artifacts/dataset` and `./saved_models`; each script's `--output-dir` changes it) with no
+> Hugging Face login needed. Pass `--hub-name <user>/...` to also push it to the Hub (log in once with
 > `uv run hf auth login`), and point `--model-path` (step 5) at whichever location you want to use.
 
 ## 1. Build a tokenizer
@@ -36,13 +36,19 @@ file documents a *leakage-safe* recipe, and before anything is saved, `check_dat
 no question appears in two splits (fill in `item_key` to say what "the same question" means for your
 task, e.g. the same two operands).
 
+`--holdout` (default 0.5) sets the fraction of distinct questions kept for validation, so by default
+the model is scored on at least as many questions as it trains on, none of which it has seen. For
+interpretability this matters: a model that only memorised its training questions has no general
+procedure to find, and validation accuracy is how you know you're explaining one. Give your task
+enough distinct questions for that. Generalising can also take many more steps than fitting the training set (see the grokking note below).
+
 ```bash
 uv run python src/train/create_dataset.py --hub-name <user>/my-dataset
 ```
 
-The dataset is always saved to `./artifacts/dataset`; `--hub-name` also pushes it. For big datasets,
-build the splits with `Dataset.from_generator` as the example does: the rows go to disk as they are
-generated instead of filling your memory.
+The dataset is always saved locally (`--output-dir`, default `./artifacts/dataset`); `--hub-name` also
+pushes it. For big datasets, build the splits with `Dataset.from_generator` as the example does: the
+rows go to disk as they are generated instead of filling your memory.
 
 ## 3. Train the toy model
 
@@ -62,8 +68,14 @@ What happens during training:
   tokenizer) and how (`training_args`: every option you passed), so anyone can reproduce it.
 - **Evaluation.** Every `--eval-steps` the model generates an answer for every row of the
   validation split. An answer is right only if its tokens are exactly the answer's, followed by
-  `<eos>`. Fill in `eval_categories` for a per-category breakdown (e.g. carry vs no carry).
-- **The end.** The best checkpoint (by validation accuracy) is kept and saved. The final numbers
+  `<eos>`. Fill in `eval_categories` for a per-category breakdown (e.g. carry vs no carry). The
+  same scoring runs on a fixed random sample of training rows (as many as the validation split),
+  logged as `train_accuracy`: if it stays far above the validation accuracy, the model is
+  memorising its training questions rather than learning the task.
+- **The end.** The best checkpoint (by validation accuracy) is kept and saved. Only saved
+  checkpoints can be kept, so keep `--save-steps` equal to `--eval-steps` (both 500 by default): if
+  the model first reaches its best accuracy at an evaluation with no save, a later save that only
+  ties it doesn't count as better, and an older, worse checkpoint is kept. The final numbers
   (`eval_results.json`) and the training curves (`trainer_state.json`) are saved with the model.
 - **Interrupted runs.** With `--hub-name`, the latest full checkpoint (weights *and* optimizer
   state) is pushed to the repo's `last-checkpoint/` folder, so a run that dies (e.g. a lost Colab

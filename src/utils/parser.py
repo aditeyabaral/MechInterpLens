@@ -83,7 +83,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=str,
         default=None,
         help="Path to an intervention spec (e.g. the output json of src/analysis/lasso.py) listing "
-        "neurons/heads to ablate, or 'all' to ablate every MLP neuron and attention head of --layers "
+        "neurons/heads or named groups to ablate, or 'all' to ablate every MLP neuron and attention head of --layers "
         "one at a time. When provided, an ablation sweep is run after the baseline.",
     )
     parser.add_argument(
@@ -91,7 +91,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         choices=["zero", "mean"],
         default="zero",
         help="How the sweep switches a component off: 'zero' (default) sets it to 0; 'mean' sets it to its average "
-        "over every prompt-and-answer token.",
+        "over every prompt-and-answer token (with --ablation-position, its average at that position).",
+    )
+    parser.add_argument(
+        "--ablation-position",
+        type=str,
+        default=None,
+        help="Where in the sequence the sweep ablates (needs --intervention). Omit to ablate at every token "
+        "position. Pass 'last_prompt_token' for the final input token. To target another token, return its "
+        "zero-based index under a name in src/inference.py's find_positions_of_interest() and pass that name "
+        "here (e.g. 'operator'). Only prompts containing the selected position are scored.",
     )
     parser.add_argument(
         "--batch-size",
@@ -105,11 +114,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     # TODO: add task-specific arguments for your study here.
     # ----------------------------------------------------------------------- #
     #
-    # Example (a single-digit addition task, e.g. prompts like "7+5="):
+    # Example (a two-digit addition task, e.g. prompts like "47+85="):
     #
-    #     parser.add_argument("--few-shot-examples", "-fs", type=int, default=4,
-    #                         help="Number of solved examples to show before the question.")
-    #     parser.add_argument("--max-digits", "-md", type=int, default=1,
+    #     parser.add_argument("--max-digits", "-md", type=int, default=2,
     #                         help="Maximum number of digits per operand.")
     #
     # You would then forward these from src/main.py into PromptDataset.generate_prompts.

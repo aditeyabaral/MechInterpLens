@@ -8,6 +8,7 @@ commented example) so those are covered too.
 
 import argparse
 from pathlib import Path
+from urllib.parse import quote
 
 
 def generate_output_path(args: argparse.Namespace) -> str:
@@ -41,6 +42,9 @@ def generate_output_path(args: argparse.Namespace) -> str:
     ]
     if args.intervention is not None:
         components.append(f"[abl={args.ablation_type}]")
+
+    if args.ablation_position is not None:
+        components.append(f"[pos={quote(args.ablation_position)}]")
 
     # ----------------------------------------------------------------------- #
     # TODO (optional): add your task-specific arguments to the filename, so runs

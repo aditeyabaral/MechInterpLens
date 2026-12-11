@@ -6,10 +6,10 @@ MechInterpLens is a starting point for **mechanistic interpretability** ("mechin
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](pyproject.toml)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/aditeyabaral/MechInterpLens/blob/main/examples/quickstart.ipynb)
 
-![Accuracy drop when each MLP neuron of a toy addition model is switched off: only a handful of the 512 neurons matter](examples/img/heatmap_mlp.png)
+![Accuracy drop when each MLP neuron of a toy addition model is switched off: only about a dozen of the 256 neurons matter much](examples/img/heatmap_mlp.png)
 
-*A 2-layer model trained on single-digit addition. Each cell is how much accuracy drops when that MLP
-neuron is switched off: out of 512 neurons, only a handful matter.* **[Try it in Colab](https://colab.research.google.com/github/aditeyabaral/MechInterpLens/blob/main/examples/quickstart.ipynb)**:
+*A 2-layer model trained on two-digit addition. Each cell is how much accuracy drops when that MLP
+neuron is switched off: out of 256 neurons, only about a dozen matter much.* **[Try it in Colab](https://colab.research.google.com/github/aditeyabaral/MechInterpLens/blob/main/examples/quickstart.ipynb)**:
 the whole workflow on that example, in a few minutes.
 
 **What you get:**
@@ -23,14 +23,15 @@ Train a tiny transformer on a task you design, then find the neurons and attenti
   and draw the circuit of the ones that matter.
 
 It finds *which* neurons and attention heads matter, and *how much*; working out *how* they do their
-job is the research you do next ([concepts](docs/concepts.md),
-[after the sweep](docs/after-the-sweep.md)). Everything generic already works; the task-specific
+job is the research you do next ([concepts](docs/01_concepts.md),
+[after the sweep](docs/06_after-the-sweep.md)). Everything generic already works; the task-specific
 parts are clearly marked `TODO`s. New to mechinterp? Start with the [documentation](docs/README.md).
 
 ## Quickstart
 
 **In your browser:** [open the quickstart in Colab](https://colab.research.google.com/github/aditeyabaral/MechInterpLens/blob/main/examples/quickstart.ipynb).
-It runs the whole workflow on the template's example task, single-digit addition.
+It runs every step and analysis on the template's example task, two-digit addition, and explains each
+result as it goes, from training to a first account of how the model adds.
 
 **On your machine,** with [`uv`](https://docs.astral.sh/uv/):
 
@@ -70,17 +71,26 @@ Steps 1–3 build your toy model; steps 4–7 study it:
 
 | Step | What it does | Command | Details |
 | --- | --- | --- | --- |
-| 1. Tokenizer | one token per character, checked before saving | `uv run python src/train/train_tokenizer.py` | [building](docs/building-a-model.md#1-build-a-tokenizer) |
-| 2. Dataset | train and validation splits, checked for leakage | `uv run python src/train/create_dataset.py` | [building](docs/building-a-model.md#2-generate-a-dataset) |
-| 3. Train | a small GPT-2, evaluated by exact match | `uv run python src/train/train_model.py` | [building](docs/building-a-model.md#3-train-the-toy-model) |
-| 4. Prompts | the prompts you study the model on | implement `PromptDataset.generate_prompts` | [analysing](docs/analysing-a-model.md#4-define-your-probe-prompts) |
-| 5. Capture | record activations at every answer token | `uv run python src/main.py -m saved_models --capture-activations` | [analysing](docs/analysing-a-model.md#5-capture-activations) |
-| 6. Shortlist *(optional)* | sparse probes rank neurons and heads | `uv run python src/analysis/lasso.py --dir .` | [analysing](docs/analysing-a-model.md#6-find-the-important-components-optional) |
-| 7. Ablate | switch each component off, measure the accuracy drop, plot it | `uv run python src/main.py -m saved_models --intervention all` | [analysing](docs/analysing-a-model.md#7-ablate-them-optional) |
+| 1. Tokenizer | one token per character, checked before saving | `uv run python src/train/train_tokenizer.py` | [building](docs/02_building-a-model.md#1-build-a-tokenizer) |
+| 2. Dataset | train and validation splits, checked for leakage | `uv run python src/train/create_dataset.py` | [building](docs/02_building-a-model.md#2-generate-a-dataset) |
+| 3. Train | a small GPT-2, evaluated by exact match | `uv run python src/train/train_model.py` | [building](docs/02_building-a-model.md#3-train-the-toy-model) |
+| 4. Prompts | the prompts you study the model on | implement `PromptDataset.generate_prompts` | [analysing](docs/03_analysing-a-model.md#4-define-your-probe-prompts) |
+| 5. Capture | record activations at every answer token | `uv run python src/main.py -m saved_models --capture-activations` | [analysing](docs/03_analysing-a-model.md#5-capture-activations) |
+| 6. Shortlist *(optional)* | sparse probes rank neurons and heads | `uv run python src/analysis/lasso.py --dir .` | [analysing](docs/03_analysing-a-model.md#6-find-the-important-components-optional) |
+| 7. Ablate | switch each component off, measure the accuracy drop, plot it | `uv run python src/main.py -m saved_models --intervention all` | [analysing](docs/03_analysing-a-model.md#7-ablate-them) |
 
 Steps 6 and 7 are optional: you can stop after capturing and explore the saved activations yourself.
 For a small model you can also skip the shortlist: `--intervention all` switches off every neuron
 and head, one at a time.
+
+For targeted experiments on your trained model, you can also ablate a named prompt position,
+ablate groups of neurons and heads together, or patch a component between researcher-defined
+prompt pairs. The analysis scripts print single-run metrics as Rich tables, including changes
+in correctness by task metadata. See [targeted interventions](docs/03_analysing-a-model.md#ablating-a-position-or-a-group)
+and [paired patching](docs/03_analysing-a-model.md#patching-between-prompts). To start on *how* a
+component works, `src/analysis/attention.py`, `logit_attribution.py` and `neuron.py` draw a head's
+attention pattern, each head's and MLP's direct effect on the answer, and what makes a neuron fire
+(see [after the sweep](docs/06_after-the-sweep.md#finding-out-how-a-component-works)).
 
 ## What you need to fill in
 
@@ -92,14 +102,15 @@ Every spot you might edit is marked with a `TODO` (`grep -rn TODO src/` lists th
 | `src/train/create_dataset.py` | `build_dataset`: your training data; `item_key` for the leakage check (optional) | building the model |
 | `src/train/train_model.py` | `TOKENIZER_NAME`, `DATASET_NAME`; `eval_categories` for per-category accuracy (optional) | building the model |
 | `src/utils/dataset.py` | `PromptDataset.generate_prompts`: the probe prompts | **required to analyse** |
+| `src/utils/dataset.py` | `PromptDataset.generate_pairs`: donor/recipient prompt pairs for `src/patch.py` | optional (patching only) |
 | `src/inference.py` | `find_answer_span`: which substring is "the answer" | optional (good default) |
-| `src/inference.py` | `find_positions_of_interest`: extra prompt positions to record (gets each prompt's metadata) | optional (default: none) |
+| `src/inference.py` | `find_positions_of_interest`: name prompt token positions for capture, ablation, and paired patching | optional (default: none) |
 | `src/utils/parser.py` | extra task-specific command-line arguments | optional |
 | `src/utils/dir.py` | `generate_output_path`: the output filename | optional (good default) |
 | `src/analysis/lasso.py` | `keep_row`, `assign_condition`, `build_target`: which rows, what to compare/predict | optional (good defaults) |
 
 Each `TODO` explains what to do and shows a worked example in comments. See
-[customising](docs/customising.md) for tips, pretrained models and non-GPT-2 models.
+[customising](docs/05_customising.md) for tips, pretrained models and non-GPT-2 models.
 
 ## Project structure
 
@@ -116,19 +127,26 @@ src/
     parser.py            # command-line arguments for main.py                  [optional extra args]
     dir.py               # builds the output filename                          [optional]
     ablations.py         # shared loaders for intervention .pt files (used by the plot scripts)
+    ablation_report.py   # the per-component terminal table printed by plot_ablations.py
+    interventions.py     # reads an --intervention spec (shortlist and named groups) into ablations
     plotting.py          # shared figure helpers (colour maps, save_figure) for the plot scripts
+    tables.py            # print_table(): the analysis scripts' terminal tables
   inference.py           # the activation-capture loop, the heart of the analysis
+  patch.py               # patch a component between task-defined donor and recipient prompts
   main.py                # ENTRY POINT: run capture (+ optional intervention) and save results
   analysis/              # OPTIONAL analysis + plotting scripts (run from the repo root)
     lasso.py             #   rank neurons/heads by importance, write lasso_shortlist.json
     plot_ablations.py    #   heatmaps + cross-run scatter of ablation accuracy drops
     plot_circuits.py     #   circuit diagrams of the surviving components per setting
     split_half.py        #   did a sweep use enough prompts? (stability of its component ranking)
+    attention.py         #   one head's attention pattern on a prompt
+    logit_attribution.py #   each head's and MLP's direct effect on the correct answer token
+    neuron.py            #   what makes one neuron fire: by position and against prompt metadata
 scripts/
   fill_example.py        # fills in the commented example task (used by the Colab notebook and CI)
 examples/
-  quickstart.ipynb       # the whole workflow on the example task (Open in Colab)
-  img/                   # figures used in this README
+  quickstart.ipynb       # every step and analysis on the example task, with each result explained (Open in Colab)
+  img/                   # figures used in this README and the docs
 docs/                    # the full documentation
 ```
 
@@ -137,15 +155,16 @@ captured) and **`main.py`** (how a run is orchestrated). They are heavily commen
 
 ## Documentation
 
-- [Concepts](docs/concepts.md): a mechinterp primer covering every term the template uses, zero vs
+- [Concepts](docs/01_concepts.md): a mechinterp primer covering every term the template uses, zero vs
   mean ablation, and what probes can and can't tell you.
-- [Building a model](docs/building-a-model.md): steps 1–3 in detail.
-- [Analysing a model](docs/analysing-a-model.md): steps 4–7 in detail, including how the sweep is
+- [Building a model](docs/02_building-a-model.md): steps 1–3 in detail.
+- [Analysing a model](docs/03_analysing-a-model.md): steps 4–7 in detail, including how the sweep is
   scored and how to read the plots.
-- [Outputs](docs/outputs.md): what each run saves and how to load it.
-- [Customising](docs/customising.md): what to fill in, tips, pretrained and non-GPT-2 models.
-- [After the sweep](docs/after-the-sweep.md): from *which* components matter to *how* they work.
-- [Reading list](docs/reading.md): papers, guides and courses to go further.
+- [Outputs](docs/04_outputs.md): what each run saves and how to load it.
+- [Customising](docs/05_customising.md): what to fill in, tips, pretrained and non-GPT-2 models.
+- [After the sweep](docs/06_after-the-sweep.md): from *which* components matter to *how* they work, with
+  a script for each technique.
+- [Reading list](docs/07_reading.md): papers, guides and courses to go further.
 
 ## Citing
 
@@ -170,4 +189,4 @@ machine-learning ecosystem:
   based on.
 - The overall workflow (train a toy model on a task you understand, then use causal interventions to
   find the circuit behind it) follows the approach popularised by the mechanistic interpretability
-  research community (see the [reading list](docs/reading.md)).
+  research community (see the [reading list](docs/07_reading.md)).

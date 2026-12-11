@@ -20,7 +20,7 @@ first token gives attention heads a "resting place" to attend to when nothing el
 which many models use; leave it off for the simplest possible sequences.
 
 See the commented-out example below for a small self-contained illustration
-(a single-digit arithmetic task).
+(a two-digit addition task).
 """
 
 import argparse
@@ -46,14 +46,11 @@ from transformers import AutoTokenizer, PreTrainedTokenizerBase, PreTrainedToken
 #                 round-trips exactly -- a quick sanity check that your vocab is complete.
 # --------------------------------------------------------------------------- #
 #
-# Example (a single-digit addition task with prompts like "7+5="):
+# Example (a two-digit addition task with prompts like "47+85=" and answers written ones digit
+# first, e.g. "231" for 132):
 #
-#     VOCAB_CHARS = sorted("0123456789+=\n")
-#     SAMPLE_TEXTS = [
-#         "2+3=5\n",
-#         "7+5=12\n",
-#         "1+1=2\n4+0=4\n2+6=8\n6+4=10\n5+6=11\n8+1=9\n9+8=17\n3+3=",
-#     ]
+#     VOCAB_CHARS = sorted("0123456789+=")
+#     SAMPLE_TEXTS = ["23+45=86", "47+85=231", "07+05=21", "05+70="]
 #
 VOCAB_CHARS: list[str] = []
 SAMPLE_TEXTS: list[str] = []
