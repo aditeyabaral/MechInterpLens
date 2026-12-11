@@ -16,6 +16,7 @@
   [building a model](02_building-a-model.md) and [analysing a model](03_analysing-a-model.md) on your task.
   [After the sweep](06_after-the-sweep.md) and the [reading list](07_reading.md) take it from there.
 - **Just want to see it run?** Open the [quickstart notebook](../examples/quickstart.ipynb) (or
-  [in Colab](https://colab.research.google.com/github/aditeyabaral/MechInterpLens/blob/main/examples/quickstart.ipynb)).
+  [in Colab](https://colab.research.google.com/github/aditeyabaral/MechInterpLens/blob/main/examples/quickstart.ipynb)):
+  every step and analysis on the example task, with a note reading each result.
 - **Looking something up?** [Outputs](04_outputs.md) has the saved-file layout;
   [customising](05_customising.md) has every `TODO` you can fill in.
