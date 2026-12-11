@@ -14,7 +14,10 @@ trained on, together with how it was trained ("training_args": every option of t
 Evaluation is done by greedy generation on the whole validation split. An answer is correct only if the
 generated tokens are exactly the answer's tokens followed by <eos>, the stop the model is
 trained to produce. For a per-category breakdown (e.g. carry vs no carry), fill in
-eval_categories. The selected (best) model is the one with the highest validation accuracy.
+eval_categories. The selected (best) model is the one with the highest validation accuracy. Each
+evaluation also scores a fixed random sample of training rows (as many as the validation split), logged
+as train_accuracy: far above the validation accuracy, it means the model is memorising its training
+questions rather than learning the task.
 
 Long runs can be resumed, even on another machine: with --hub-name, the latest full checkpoint
 (weights, optimizer, LR schedule, RNG state) is pushed to the repo's "last-checkpoint/" folder,
@@ -100,10 +103,10 @@ def eval_categories(row: dict) -> list[str]:
     # TODO (optional): return the categories this row belongs to.
     # ----------------------------------------------------------------------- #
     #
-    # Example (a single-digit addition task), reporting accuracy separately for sums that carry
-    # (answer >= 10) and those that don't:
+    # Example (a two-digit addition task), reporting accuracy separately for sums whose ones
+    # digits carry (e.g. 47+85, as 7+5 >= 10) and those that don't:
     #
-    #     return ["carry" if int(row["answer"]) >= 10 else "no_carry"]
+    #     return ["carry" if row["a"] % 10 + row["b"] % 10 >= 10 else "no_carry"]
     #
     # ----------------------------------------------------------------------- #
     return []
@@ -114,7 +117,8 @@ class GenerationEvalTrainer(Trainer):
 
     The eval dataset is expected to be raw (untokenized) rows with "prompt" and "answer"
     columns. For each prompt the model greedily generates a completion, which is checked by
-    is_correct from src/train/scoring.py (the answer's exact tokens, then <eos>).
+    is_correct from src/train/scoring.py (the answer's exact tokens, then <eos>). If train_sample
+    (raw training rows) is given, it is scored the same way at every evaluation, as train_*_accuracy.
     """
 
     def __init__(
@@ -122,12 +126,14 @@ class GenerationEvalTrainer(Trainer):
         *args: object,
         eval_batch_size: int = 128,
         eval_max_new_tokens: int = 16,
+        train_sample: Dataset | None = None,
         **kwargs: object,
     ) -> None:
         """Store eval-time settings, then defer to the base Trainer."""
         super().__init__(*args, **kwargs)
         self.eval_batch_size = eval_batch_size
         self.eval_max_new_tokens = eval_max_new_tokens
+        self.train_sample = train_sample
 
     def _accuracy_metrics(self, dataset: Dataset, prefix: str) -> dict[str, float]:
         """Return {prefix}_accuracy over every row, plus {prefix}_{category}_accuracy per category."""
@@ -172,6 +178,8 @@ class GenerationEvalTrainer(Trainer):
 
         try:
             metrics = self._accuracy_metrics(eval_dataset, metric_key_prefix)
+            if self.train_sample is not None:
+                metrics |= self._accuracy_metrics(self.train_sample, "train")
 
             self.log(metrics)
             self.control = self.callback_handler.on_evaluate(self.args, self.state, self.control, metrics)
@@ -346,6 +354,9 @@ if __name__ == "__main__":
     print(f"\nLoading dataset '{DATASET_NAME}' (config: {DATASET_CONFIG})...")
     raw = load_dataset(DATASET_NAME, DATASET_CONFIG)
     raw_train, raw_val = raw["train"], raw["validation"]
+    # Scored at every evaluation next to the validation split, to tell memorising from generalising.
+    sample_size = min(len(raw_train), len(raw_val))
+    train_sample = raw_train.select(random.Random(args.seed).sample(range(len(raw_train)), sample_size))
 
     def tokenize(batch: dict) -> dict:
         """Turn each (prompt, answer) pair into one token sequence the model learns to predict.
@@ -441,6 +452,7 @@ if __name__ == "__main__":
         processing_class=tokenizer,
         eval_batch_size=args.batch_size,
         eval_max_new_tokens=args.eval_max_new_tokens,
+        train_sample=train_sample,
     )
 
     resume = args.resume_from_checkpoint
@@ -465,7 +477,7 @@ if __name__ == "__main__":
     print(f"\nModel and tokenizer saved to {args.output_dir}")
 
     # Post-training evaluation
-    print("\nRunning post-training evaluation on the validation split...")
+    print("\nRunning post-training evaluation on the validation split and the training sample...")
     metrics = trainer.evaluate()
     print("\nFinal evaluation metrics:")
     for metric, value in metrics.items():
