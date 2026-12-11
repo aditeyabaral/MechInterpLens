@@ -28,10 +28,11 @@ trained, the analysis side **runs as soon as you implement `PromptDataset.genera
 other extension point has a working default.
 
 To see the whole pipeline run before writing anything, fill everything in with the template's own
-example task (single-digit addition): `uv run python scripts/fill_example.py .` fills in what that
+example task (two-digit addition): `uv run python scripts/fill_example.py .` fills in what that
 task needs (the tokenizer's characters, the dataset, the probe prompts and the prompt pairs for
-patching; the optional examples stay commented). It edits the files in place, so run it **in a copy**
-of the repository, not the one you'll work in.
+patching), plus two optional extras: the named prompt positions (`+` and `=`) and validation accuracy
+split by whether the ones digits carry. The other optional examples stay commented. It edits the files in
+place, so run it **in a copy** of the repository, not the one you'll work in.
 
 ## Tips and common pitfalls
 
