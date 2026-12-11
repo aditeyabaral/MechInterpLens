@@ -85,7 +85,13 @@ class PromptDataset:
         #         instance.prompts.append(
         #             {
         #                 "prompt": f"{a:02}+{b:02}=",          # e.g. "07+85=", answer to come
-        #                 "metadata": {"a": a, "b": b, "answer": str(a + b)[::-1], "carry": a % 10 + b % 10 >= 10},
+        #                 "metadata": {
+        #                     "a": a,
+        #                     "b": b,
+        #                     "sum": a + b,  # a number to group activations by (src/analysis/neuron.py --by sum)
+        #                     "answer": str(a + b)[::-1],
+        #                     "carry": a % 10 + b % 10 >= 10,
+        #                 },
         #             }
         #         )
         #     return instance
