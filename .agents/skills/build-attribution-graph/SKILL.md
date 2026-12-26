@@ -5,8 +5,10 @@ description: Draw the graph of how one input flows through heads and MLPs to eac
 
 # Building an attribution graph
 
-A circuit describes the task on average. An **attribution graph** describes one input: which heads and
-MLPs, at which positions, take *these* tokens to *this* answer token.
+An **attribution graph** is a map of how one input becomes one answer token. Each node is a head or an MLP at
+one token position, and each edge means that one node uses what another wrote. For `47+85=`, it could show a
+head that brings the `7` and the `5` to the `=`, and an MLP that turns them into the `2`. A circuit, in
+contrast, is one set of parts for the whole task ([explained for readers](../../../docs/06_after-the-sweep.md#attribution-graph)).
 
 Use the fast model ([build-fast-model](../build-fast-model/SKILL.md)).
 
