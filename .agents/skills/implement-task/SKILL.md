@@ -11,7 +11,8 @@ of the template they want to keep clean.
 ## 1. Agree the design
 
 Ask for whatever is missing below. Don't fill gaps with your own choices: suggest a default, say it is
-a suggestion, and let them decide.
+a suggestion, and let them decide. If there is no research question yet, start with
+[design-study](../design-study/SKILL.md).
 
 | To agree | Example (two-digit addition) |
 | --- | --- |
@@ -78,9 +79,8 @@ don't:
 | The small dataset below is still there for the full training | it trains on far fewer rows, for far fewer steps |
 
 Build the tokenizer and a small dataset, then run a check like this from the repository root. It is a
-one-off: don't add it to the project. If there already is a dataset in `./artifacts/dataset`, ask the
-researcher before you delete it, and delete it before you build: files left from a larger one are
-loaded along with the new one, with no error.
+one-off: don't add it to the project. Building replaces any dataset already in `./artifacts/dataset`, so
+if there is one, ask the researcher first.
 
 ```bash
 uv run python src/train/train_tokenizer.py
@@ -122,7 +122,7 @@ compare the question itself (`item_key`) instead of the whole prompt.
 
 ## 4. Run the whole pipeline once, small
 
-This tests the code, not the model. Tell the researcher before you start, because it trains a model:
+This tests the code, not the model. Ask the researcher before you start, because it trains a model:
 usually under a minute on a GPU, longer on a CPU.
 
 ```bash
@@ -144,5 +144,6 @@ A low accuracy after 1,500 steps is not a bug in itself; the
 
 - What you filled in, and where each design choice came from: theirs, or a default you suggested.
 - What the checks and the small run showed.
-- The commands to delete the small dataset, build the full one (`create_dataset.py` without the small
-  sizes) and train on it, with an estimate of the time. Don't start them.
+- The commands to build the full dataset over the small one (`create_dataset.py` without the small
+  sizes), check it ([audit-dataset](../audit-dataset/SKILL.md)) and train on it, with an estimate of the time
+  ([estimate-run](../estimate-run/SKILL.md)). Don't start them.
