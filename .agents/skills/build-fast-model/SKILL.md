@@ -5,9 +5,13 @@ description: Write a fast copy of the trained model whose every internal value c
 
 # Building a fast, hookable copy of the model
 
+A **fast model** is the trained model written out again in plain PyTorch: the same weights, the same
+calculation, the same answers. It isn't a smaller model, and nothing is trained again. Every step is a line of
+our own code, so any value inside it can be read or replaced ([explained for readers](../../../docs/06_after-the-sweep.md#fast-model)).
+
 The scripts in `src/` are enough for sweeps, single patches and plots. A mechanism study needs thousands
-of small interventions, such as one head reading one token at one answer step. A plain PyTorch copy of
-the forward pass runs those in milliseconds, and you control every step of it.
+of small interventions, such as one head reading one token at one answer step. The copy runs those in
+milliseconds.
 
 Skip this if the question needs only a few interventions: use TransformerLens hooks (`src/model.py`).
 
