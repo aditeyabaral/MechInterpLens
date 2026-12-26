@@ -104,7 +104,8 @@ cross-run scatter plots and a terminal table.
 ### Splitting a drop by any property of the prompts
 
 Row `i` of every `correct` matrix is prompt `i` of `baseline`, so you can recompute a drop on any
-subset of the prompts. For example, does the most important component of the addition example
+subset of the prompts. In these matrices 1 means right, 0 wrong, and 255 that the prompt has no such answer
+step, so use `whole_answer_correct` or `step_accuracy` from `src/inference.py` instead of averaging them. For example, does the most important component of the addition example
 matter equally for sums whose ones digits carry and sums whose don't? Run this from the repository root:
 
 ```python

@@ -7,8 +7,10 @@ __pycache__/
 # Editors and local settings
 .idea/
 .vscode/
-.claude/
+.claude/*
+!.claude/skills
 .env
+.DS_Store
 
 # Outputs of the pipeline: tokenizer/dataset, models, results, figures
 artifacts/

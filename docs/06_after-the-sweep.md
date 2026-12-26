@@ -223,9 +223,90 @@ uv run python src/analysis/neuron.py -m saved_models captures/run.pt --layer 1 -
 The first view is also a check on mean ablation: a neuron that is silent where the answer is worked
 out, but active elsewhere, gets its average added there when mean-ablated.
 
+## Going further: fast models, calculators and attribution graphs
+
+The techniques above look at one component at a time. A full explanation says how all the parts work
+together. Three things help with that. The template has no script for them, because they depend on your task,
+but each has a skill that you or a coding agent can follow.
+
+| | What it is | Question it answers |
+| --- | --- | --- |
+| Fast model | a copy of your trained model that is easy to open up and change | none by itself: it makes the other experiments quick |
+| Circuit | a small set of heads and neurons that is enough for the task | which parts are needed, over many prompts? |
+| Attribution graph | a map of the parts that produce one answer token for one prompt | how does *this* prompt become *this* answer? |
+| Calculator | a program that follows your explanation, without running the model | is the explanation right and complete? |
+
+### Fast model
+
+A fast model is your trained model written out again in plain PyTorch: the same weights, the same
+calculation, the same answers. It isn't a smaller model, and nothing is trained again. What changes is
+that every step is a line of your own code, so you can read or replace any value inside it.
+
+For example, you may want to know whether one head needs the ones digit of the first number. You let that
+head read the digit from another prompt, keep everything else the same, and see whether the answer changes.
+A full study runs thousands of tests like this one, and a small, plain copy gets through them quickly.
+
+The copy is only useful if it behaves exactly like the original, so check that first: the same logits, up to
+rounding, and the same answers. The [`build-fast-model`](../.agents/skills/build-fast-model/SKILL.md) skill
+covers how to write and check it. For a few experiments you don't need one: the TransformerLens hooks used
+on this page are enough.
+
+### Attribution graph
+
+An attribution graph shows how one prompt becomes one answer token. Each **node** is a head or an MLP at one
+token position, and each **edge** (arrow) means that one node uses what another wrote. Nodes that make little
+difference for this prompt are left out.
+
+This made-up graph shows what one could look like for the first answer token of `47+85=`:
+
+```mermaid
+flowchart BT
+    a["token 7 (ones digit of 47)"] --> h["a head at the = token"]
+    b["token 5 (ones digit of 85)"] --> h
+    h --> m["an MLP at the = token"]
+    m --> o["answer token 2"]
+```
+
+You read it from the bottom up: a head brings both ones digits to the `=`, and an MLP turns them into the
+answer's ones digit. Another prompt or another answer token can have a different graph. That is the
+difference from a circuit, which is one set of parts for the whole task.
+
+A graph has to be tested like any other claim: keep only its nodes, replace all the others by their average,
+and check that the model still writes the same token. The
+[`build-attribution-graph`](../.agents/skills/build-attribution-graph/SKILL.md) skill covers this, and how to
+turn the graphs into an interactive page. In papers on large models, the nodes are often *features* found by
+an extra trained model instead of heads and MLPs
+([circuit tracing](https://transformer-circuits.pub/2025/attribution-graphs/methods.html)).
+
+### Calculator
+
+A calculator is your explanation written as a program. It takes the same prompt as the model and writes an
+answer by following the steps you believe the model takes, but it never runs the model. If your explanation
+of the first answer token were "read the two ones digits, add them, keep the last digit", its first step
+would be:
+
+```python
+def first_answer_token(prompt):  # "47+85=" -> "2"
+    return str((int(prompt[1]) + int(prompt[4])) % 10)
+```
+
+A real one follows the model more closely, with numbers taken from the model's weights, such as how much a head
+reads from each token.
+
+Then compare its answers with **what the model writes**, not with the right answers. The function above gives
+the right digit for every sum, but that doesn't show that the model works the same way. The telling cases are
+the prompts the model gets wrong: a good calculator makes the same mistakes. Wherever the two disagree,
+something is missing from the explanation. The
+[`build-calculator`](../.agents/skills/build-calculator/SKILL.md) skill builds one in stages.
+
 ## Putting it together
 
 A convincing explanation usually combines these: the sweep says *which* components matter, attention
 patterns and neuron inspection suggest *what* each one does, patching confirms *where* the
 information flows, and a final check is to predict the model's behaviour on new prompts from your
 explanation. When your story survives that, you've found a circuit.
+
+If you work with a coding agent, the [`run-analysis`](../.agents/skills/run-analysis/SKILL.md) skill has a
+route through all of this, with one skill per step: tracing what each head reads, explaining neurons with a
+formula, and testing an explanation by predicting the model's answers. The skills are plain text, so you can
+follow them without an agent too.

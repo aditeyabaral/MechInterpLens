@@ -30,6 +30,7 @@ commented `build_dataset` body below; delete it and write your own.
 """
 
 import argparse
+import json
 import tempfile
 from pathlib import Path
 
@@ -210,6 +211,12 @@ if __name__ == "__main__":
             print("\nAll dataset checks passed.")
 
             dataset.save_to_disk(str(output_dir))
+            # Files left from an older, larger dataset would be loaded along with the new ones.
+            for split in dataset:
+                saved = json.loads((output_dir / split / "state.json").read_text())["_data_files"]
+                for path in (output_dir / split).glob("*.arrow"):
+                    if path.name not in {file["filename"] for file in saved}:
+                        path.unlink()
             print(f"\nSaved dataset to {output_dir}")
             if args.hub_name:
                 dataset.push_to_hub(args.hub_name, max_shard_size=args.shard_size)

@@ -92,6 +92,24 @@ component works, `src/analysis/attention.py`, `logit_attribution.py` and `neuron
 attention pattern, each head's and MLP's direct effect on the answer, and what makes a neuron fire
 (see [after the sweep](docs/06_after-the-sweep.md#finding-out-how-a-component-works)).
 
+For a full explanation of the mechanism, the same page introduces three more things: a **fast model** (a copy
+of your model that is easy to change), an **attribution graph** (a map of how one prompt becomes its answer)
+and a **calculator** (your explanation as a program, compared with the model). See
+[going further](docs/06_after-the-sweep.md#going-further-fast-models-calculators-and-attribution-graphs).
+
+## Using a coding agent
+
+[`AGENTS.md`](AGENTS.md) and the skills in [`.agents/skills/`](.agents/skills) tell coding agents such
+as Claude Code and Codex how this template works. Describe your task, and the agent fills in the `TODO`s
+with you, trains the models you choose and runs the analyses you ask for. It can also lead: ask it to find
+the mechanism, and it picks the next test, runs it and records the result, over and over, until your
+question is answered. The question, the model and the conclusions stay yours, and it asks before it trains,
+uploads, deletes or commits anything.
+
+Open the agent in the repository and start with, for example, *"help me implement my task: sorting four
+digits"*. It keeps the design and the status of your project in `AGENTS.md`, so any session can pick up
+where the last one stopped.
+
 ## What you need to fill in
 
 Every spot you might edit is marked with a `TODO` (`grep -rn TODO src/` lists them):
@@ -148,6 +166,8 @@ examples/
   quickstart.ipynb       # every step and analysis on the example task, with each result explained (Open in Colab)
   img/                   # figures used in this README and the docs
 docs/                    # the full documentation
+AGENTS.md                # instructions for coding agents, and the state of your project
+.agents/skills/          # skills for coding agents (.claude/skills links here)
 ```
 
 The two files you'll spend the most time *reading* are **`inference.py`** (how activations are

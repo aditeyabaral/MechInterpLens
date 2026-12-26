@@ -61,7 +61,8 @@ gives you a head start.
 > explain *how* a given component does its job. Turning "this head is important" into "this head
 > does *X*" is task-specific, creative work with no standard recipe in mechinterp; that
 > interpretation is the research you do next. The template's job is to get you reliably to that
-> starting line.
+> starting line. If you work with a coding agent, its [skills](../README.md#using-a-coding-agent) cover
+> methods for that next part too.
 
 Everything generic already works; the task-specific parts are left as clearly marked `TODO`s for you
 to fill in. The template is built around **GPT-2**, the smallest, best-studied open architecture in
