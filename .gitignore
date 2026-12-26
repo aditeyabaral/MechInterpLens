@@ -10,6 +10,7 @@ __pycache__/
 .claude/*
 !.claude/skills
 .env
+.DS_Store
 
 # Outputs of the pipeline: tokenizer/dataset, models, results, figures
 artifacts/
