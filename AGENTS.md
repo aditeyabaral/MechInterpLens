@@ -75,7 +75,7 @@ Read the skill's `SKILL.md` before starting that kind of work. If none fits, go 
 | Stage | Skill | Use it when |
 | --- | --- | --- |
 | Plan | [design-study](.agents/skills/design-study/SKILL.md) | turning an idea into a question with rival hypotheses, before choosing a task |
-| | [literature-review](.agents/skills/literature-review/SKILL.md) | finding related papers, or checking whether a finding is new |
+| | [literature-review](.agents/skills/literature-review/SKILL.md) | finding papers on a similar problem, and techniques from them to try on this model |
 | | [project-status](.agents/skills/project-status/SKILL.md) | asked for status or next steps, or handing the project over |
 | Data and models | [implement-task](.agents/skills/implement-task/SKILL.md) | setting up a new task, or changing its prompts, answers, dataset or tokenizer |
 | | [audit-dataset](.agents/skills/audit-dataset/SKILL.md) | a dataset was built or changed, or before a long training run |
