@@ -27,6 +27,9 @@ Each `TODO` explains *what* to do, *why*, and shows a worked example in comments
 trained, the analysis side **runs as soon as you implement `PromptDataset.generate_prompts`**; every
 other extension point has a working default.
 
+If you work with a coding agent, the [`implement-task`](../.agents/skills/implement-task/SKILL.md) skill
+has it agree the design with you, fill these in, and check for mistakes that don't raise an error.
+
 To see the whole pipeline run before writing anything, fill everything in with the template's own
 example task (two-digit addition): `uv run python scripts/fill_example.py .` fills in what that
 task needs (the tokenizer's characters, the dataset, the probe prompts and the prompt pairs for
