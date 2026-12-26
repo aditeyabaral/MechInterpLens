@@ -1,7 +1,8 @@
 # Ideas to look at
 
-Questions to think with, not steps to follow. They are in no order, the list is incomplete, and a task
-may need none of them. Offer the few that fit what the researcher is asking, and let them choose.
+Questions to think with, in no order. The list is incomplete, and a task may need none of them. When the
+researcher wants options, offer the few that fit. For a route through a whole study, see
+[what to do next](SKILL.md#what-to-do-next).
 
 ## About the model's behaviour
 
@@ -28,8 +29,8 @@ may need none of them. Offer the few that fit what the researcher is asking, and
 - **Do they back each other up?** Compare removing them together with removing them one at a time
   (groups in `--intervention`). A small drop alone doesn't mean a component is unused.
 - **Do two kinds of question use the same components?** Run a sweep on each kind and compare
-  (`plot_ablations.py` and `plot_circuits.py` on both files). Sharing a component doesn't mean it does
-  the same job in both.
+  (`plot_ablations.py` and `plot_circuits.py`, with `--dir` a folder that holds both files). Sharing a
+  component doesn't mean it does the same job in both.
 - **How few components are enough?** Keep a set, ablate all the others, and see whether the model still
   answers.
 
