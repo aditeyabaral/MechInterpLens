@@ -40,6 +40,10 @@ the question doesn't need, and go back when a result calls for it.
 | What happens for one given input? | a graph of that input | [build-attribution-graph](../build-attribution-graph/SKILL.md) |
 | Would it survive a sceptic? | controls, intervals, rival explanations | [stress-test-claims](../stress-test-claims/SKILL.md) |
 
+[Going further](../../../docs/06_after-the-sweep.md#going-further-fast-models-calculators-and-attribution-graphs)
+explains a fast model, a circuit, an attribution graph and a calculator in plain words. Point the researcher
+to it the first time one comes up.
+
 While leading:
 
 - **Before each test,** write down what you expect and what result would prove it wrong.
