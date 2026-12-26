@@ -5,9 +5,13 @@ description: Write a program that produces the model's answers from the inputs a
 
 # Building a calculator from the mechanism
 
-This is the strictest test of an explanation. Write the mechanism as a program: inputs and weights go in,
-the model's answer comes out, and the model itself never runs. Where the two disagree, the explanation is
-missing something.
+A **calculator** is the explanation written as a program. It takes the same prompt as the model and writes an
+answer by following the steps we believe the model takes, but it never runs the model. For example, "read the
+two ones digits, add them, keep the last digit" becomes a few lines that turn `47+85=` into `2`
+([explained for readers](../../../docs/06_after-the-sweep.md#calculator)).
+
+This is the strictest test of an explanation. Where the calculator and the model disagree, the explanation
+is missing something.
 
 Do this once you know which reads matter ([trace-routing](../trace-routing/SKILL.md)) and what the neurons
 compute ([explain-neurons](../explain-neurons/SKILL.md)). Agree with the researcher how close is close
