@@ -95,9 +95,11 @@ attention pattern, each head's and MLP's direct effect on the answer, and what m
 ## Using a coding agent
 
 [`AGENTS.md`](AGENTS.md) and the skills in [`.agents/skills/`](.agents/skills) tell coding agents such
-as Claude Code and Codex how this template works. You drive the research and the agent implements it:
-describe your task and it fills in the `TODO`s with you, trains the models you choose, and runs the
-analyses you ask for. It can suggest ideas to try out, but the questions and the conclusions are yours.
+as Claude Code and Codex how this template works. Describe your task, and the agent fills in the `TODO`s
+with you, trains the models you choose and runs the analyses you ask for. It can also lead: ask it to find
+the mechanism, and it picks the next test, runs it and records the result, over and over, until your
+question is answered. The question, the model and the conclusions stay yours, and it asks before it trains,
+uploads, deletes or commits anything.
 
 Open the agent in the repository and start with, for example, *"help me implement my task: sorting four
 digits"*. It keeps the design and the status of your project in `AGENTS.md`, so any session can pick up
