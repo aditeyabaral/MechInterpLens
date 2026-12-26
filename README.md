@@ -92,6 +92,11 @@ component works, `src/analysis/attention.py`, `logit_attribution.py` and `neuron
 attention pattern, each head's and MLP's direct effect on the answer, and what makes a neuron fire
 (see [after the sweep](docs/06_after-the-sweep.md#finding-out-how-a-component-works)).
 
+For a full explanation of the mechanism, the same page introduces three more things: a **fast model** (a copy
+of your model that is easy to change), an **attribution graph** (a map of how one prompt becomes its answer)
+and a **calculator** (your explanation as a program, compared with the model). See
+[going further](docs/06_after-the-sweep.md#going-further-fast-models-calculators-and-attribution-graphs).
+
 ## Using a coding agent
 
 [`AGENTS.md`](AGENTS.md) and the skills in [`.agents/skills/`](.agents/skills) tell coding agents such
