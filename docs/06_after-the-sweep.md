@@ -229,3 +229,8 @@ A convincing explanation usually combines these: the sweep says *which* componen
 patterns and neuron inspection suggest *what* each one does, patching confirms *where* the
 information flows, and a final check is to predict the model's behaviour on new prompts from your
 explanation. When your story survives that, you've found a circuit.
+
+If you work with a coding agent, the [`run-analysis`](../.agents/skills/run-analysis/SKILL.md) skill has a
+route through all of this, with one skill per step: tracing what each head reads, explaining neurons with a
+formula, and testing an explanation by predicting the model's answers. The skills are plain text, so you can
+follow them without an agent too.
