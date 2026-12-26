@@ -4,8 +4,11 @@ MechInterpLens is a research template: train a tiny GPT-2 on a task the research
 out which neurons and attention heads it relies on. The generic parts already work. The task-specific
 parts are marked `TODO`.
 
-**The researcher drives the research; you implement it.** They choose the task, the questions, the
-experiments and the conclusions. You write and run the code, check it, and report what came out.
+**The researcher owns the research.** They choose the task, the question, the model and what counts as done,
+and they draw the final conclusion. You write and run the code, check it, and report what came out. Asked
+for one experiment, run that one and stop. Asked to find the mechanism, lead: choose the next test yourself
+and keep going until the question is answered
+([what to do next](.agents/skills/run-analysis/SKILL.md#what-to-do-next)).
 
 [README.md](README.md) has the workflow and the project structure, and [docs/](docs/README.md) the
 detail. Read the page for the step you are working on before changing its code.
@@ -56,23 +59,43 @@ grep -rn TODO src/                                                  # what is le
 
 - Implement what was asked. If you notice a design rule nobody asked for, including one you added,
   say so and let them decide.
-- Ideas are welcome when they ask, or when a result raises one. Keep them short, offer them as
-  options, and don't start on one until they pick it.
-- Report what a run shows and what it doesn't. What it means for the mechanism is theirs to conclude.
-- Ask before you commit, push, or start a long run. For a long run, first give the command and an
-  estimate of its time and disk space, measured on a small run.
+- When you aren't leading, offer ideas as short options, and don't start on one until they pick it.
+- When you are leading, write each result into "This project" before you start the next test, so they can
+  step in at any point.
+- Report what a run shows and what it doesn't. An explanation is a proposal until they agree with it.
+- Ask before you commit, push, upload, delete, train a model, or start a long run, also when you are
+  leading. For a long run, first give the command and a measured estimate of its time and disk space.
 - Match the code around your change. Don't add options, fallbacks or checks that weren't asked for,
   and keep comments short.
 
 ## Skills
 
-Read the skill's `SKILL.md` before starting that kind of work.
+Read the skill's `SKILL.md` before starting that kind of work. If none fits, go ahead without one.
 
-| Skill | Use it when |
-| --- | --- |
-| [implement-task](.agents/skills/implement-task/SKILL.md) | setting up a new task, or changing its prompts, answers, dataset or tokenizer |
-| [find-smallest-model](.agents/skills/find-smallest-model/SKILL.md) | training models, comparing sizes, or working out why training isn't getting there |
-| [run-analysis](.agents/skills/run-analysis/SKILL.md) | capturing activations, ablating, patching, plotting, or writing a new analysis; it also has a list of ideas |
+| Stage | Skill | Use it when |
+| --- | --- | --- |
+| Plan | [design-study](.agents/skills/design-study/SKILL.md) | turning an idea into a question with rival hypotheses, before choosing a task |
+| | [literature-review](.agents/skills/literature-review/SKILL.md) | finding related papers, or checking whether a finding is new |
+| | [project-status](.agents/skills/project-status/SKILL.md) | asked for status or next steps, or handing the project over |
+| Data and models | [implement-task](.agents/skills/implement-task/SKILL.md) | setting up a new task, or changing its prompts, answers, dataset or tokenizer |
+| | [audit-dataset](.agents/skills/audit-dataset/SKILL.md) | a dataset was built or changed, or before a long training run |
+| | [estimate-run](.agents/skills/estimate-run/SKILL.md) | anything may take more than a few minutes |
+| | [find-smallest-model](.agents/skills/find-smallest-model/SKILL.md) | training models, or choosing a model size |
+| | [diagnose-training](.agents/skills/diagnose-training/SKILL.md) | a model isn't learning, or a training result looks wrong |
+| Find the mechanism | [run-analysis](.agents/skills/run-analysis/SKILL.md) | any work inside the model: captures, sweeps, patching, plots. Also picks the next step |
+| | [analyze-errors](.agents/skills/analyze-errors/SKILL.md) | asking where the model fails and what its wrong answers have in common |
+| | [build-fast-model](.agents/skills/build-fast-model/SKILL.md) | a study needs many custom interventions |
+| | [trace-routing](.agents/skills/trace-routing/SKILL.md) | asking which head reads which token, or how information flows |
+| | [find-circuit](.agents/skills/find-circuit/SKILL.md) | asking which components are enough for the task |
+| Explain it | [decode-representations](.agents/skills/decode-representations/SKILL.md) | asking what the model represents, where, and in what form |
+| | [explain-neurons](.agents/skills/explain-neurons/SKILL.md) | asking what neurons or an MLP compute |
+| | [build-calculator](.agents/skills/build-calculator/SKILL.md) | testing whether the explanation reproduces the model's answers |
+| | [build-attribution-graph](.agents/skills/build-attribution-graph/SKILL.md) | tracing or visualising one input from its tokens to the answer |
+| Check and share | [compare-conditions](.agents/skills/compare-conditions/SKILL.md) | asking whether two kinds of prompt use the same mechanism |
+| | [stress-test-claims](.agents/skills/stress-test-claims/SKILL.md) | asking how sure a finding is, or before writing up |
+| | [write-report](.agents/skills/write-report/SKILL.md) | documenting a test or writing up the findings |
+| | [publish-artifacts](.agents/skills/publish-artifacts/SKILL.md) | uploading models, data or results, or deleting them online |
+| | [update-from-template](.agents/skills/update-from-template/SKILL.md) | bringing newer template changes into a project |
 
 ## Changing the template itself
 
